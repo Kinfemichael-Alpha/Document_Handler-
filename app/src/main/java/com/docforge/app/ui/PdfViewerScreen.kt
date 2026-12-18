@@ -1,11 +1,14 @@
 package com.docforge.app.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,18 +35,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FirstPage
-import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -72,6 +84,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.docforge.app.annotations.Annotation
+import com.docforge.app.annotations.AnnotationStore
+import com.docforge.app.annotations.AnnotationType
+import com.docforge.app.annotations.PageText
+import com.docforge.app.data.AppSettings
+import com.docforge.app.data.DocumentInfo
+import com.docforge.app.data.DocumentRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,15 +136,25 @@ fun PdfViewerScreen(uri: Uri, title: String, onBack: () -> Unit) {
             }
         }
     } else {
-        ViewerContent(renderer = renderer, title = title, onBack = onBack)
+        ViewerContent(renderer = renderer, uri = uri, title = title, onBack = onBack)
     }
 }
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Unit) {
+private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
     val screenWidthPx = (LocalConfiguration.current.screenWidthDp * LocalDensity.current.density).toInt()
     val count = renderer.pageCount
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    val repo = remember { DocumentRepository(appContext) }
+    val store = remember(uri) { AnnotationStore(appContext) }
+    val settings = remember { AppSettings(appContext) }
+    val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings) }
 
     var paged by rememberSaveable { mutableStateOf(false) }
     var rotation by remember { mutableIntStateOf(0) }
@@ -134,11 +163,73 @@ private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Un
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
     var showJump by remember { mutableStateOf(false) }
+    var annotateMode by rememberSaveable { mutableStateOf(false) }
+    var tool by remember { mutableStateOf(AnnotateTool.SELECT) }
+    var activeStyle by remember {
+        mutableStateOf(AnnotationStyleValue.from(Annotation.defaultStyleFor(AnnotationType.HIGHLIGHT)))
+    }
+    var showStyleSheet by remember { mutableStateOf(false) }
+    var styleSheetForSelection by remember { mutableStateOf(false) }
+    var showLayers by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    var docInfo by remember { mutableStateOf<DocumentInfo?>(null) }
+    var showMenu by remember { mutableStateOf(false) }
+    var recentColors by remember { mutableStateOf(settings.recentColors()) }
+    var editingTextId by remember { mutableStateOf<String?>(null) }
+    var previewNoteId by remember { mutableStateOf<String?>(null) }
 
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { count })
-    val scope = rememberCoroutineScope()
     val current = if (paged) pagerState.currentPage else listState.firstVisibleItemIndex
+
+    fun notify(message: String) {
+        scope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Short) }
+    }
+
+    fun chooseTool(newTool: AnnotateTool) {
+        tool = newTool
+        if (newTool != AnnotateTool.SELECT) editor.select(null)
+        val type = newTool.type
+        if (type != null) activeStyle = AnnotationStyleValue.from(Annotation.defaultStyleFor(type))
+    }
+
+    fun sharePdf() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Share PDF")) }
+            .onFailure { notify("No app available to share") }
+    }
+
+    // ------------------------------------------------------------ async data
+
+    val pageSizes by produceState<List<Pair<Float, Float>>?>(null, renderer) {
+        value = runCatching {
+            withContext(Dispatchers.IO) {
+                synchronized(renderer) {
+                    (0 until renderer.pageCount).map { i ->
+                        renderer.openPage(i).use { p -> p.width.toFloat() to p.height.toFloat() }
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    // Real text bounds for text-hugging annotations; loaded once in the background.
+    val textLayout by produceState<List<PageText>?>(null, uri) {
+        value = runCatching { repo.textLayout(uri) }.getOrNull()
+    }
+
+    LaunchedEffect(showInfo) {
+        if (showInfo) {
+            docInfo = null
+            docInfo = runCatching { repo.documentInfo(uri, title) }.getOrNull()
+        }
+    }
+
+    // ------------------------------------------------------------ zoom / page sync
 
     LaunchedEffect(zoom) {
         if (zoom <= 1f) {
@@ -158,7 +249,57 @@ private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Un
     val renderWidth = (screenWidthPx * renderScale).roundToInt()
     val visualScale = zoom / renderScale
 
+    // ------------------------------------------------------------ export actions
+
+    val baseName = title.removeSuffix(".pdf").ifBlank { "document" }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { out ->
+        if (out != null) {
+            scope.launch {
+                val result = runCatching {
+                    repo.writeText(out, store.exportJson(uri.toString(), editor.items.toList()))
+                }
+                notify(if (result.isSuccess) "Annotations saved" else "Could not save annotations: ${result.exceptionOrNull()?.message}")
+            }
+        }
+    }
+
+    val exportCleanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { out ->
+        if (out != null) {
+            scope.launch {
+                val result = runCatching { repo.copyDocument(uri, out) }
+                result.fold(
+                    onSuccess = {
+                        notify("Original PDF saved. Choose where to save the annotations file.")
+                        exportJsonLauncher.launch("$baseName.annotations.json")
+                    },
+                    onFailure = { notify("Export failed: ${it.message}") }
+                )
+            }
+        }
+    }
+
+    val exportFlattenLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { out ->
+        if (out != null) {
+            scope.launch {
+                notify("Exporting flattened PDF…")
+                val list = editor.items.toList()
+                val result = runCatching { repo.flatten(uri, list, out) }
+                notify(if (result.isSuccess) "Flattened PDF saved" else "Export failed: ${result.exceptionOrNull()?.message}")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ UI
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -169,26 +310,104 @@ private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Un
                 },
                 actions = {
                     Text("${current + 1} / $count", style = MaterialTheme.typography.labelLarge)
-                    IconButton(onClick = { showJump = true }) {
-                        Icon(Icons.Filled.FirstPage, contentDescription = "Jump to page")
-                    }
-                    IconButton(onClick = { paged = !paged }) {
+                    IconButton(onClick = {
+                        annotateMode = !annotateMode
+                        if (!annotateMode) editor.select(null)
+                    }) {
                         Icon(
-                            if (paged) Icons.Filled.ViewAgenda else Icons.Filled.ViewCarousel,
-                            contentDescription = "Toggle view mode"
+                            Icons.Filled.Edit,
+                            contentDescription = if (annotateMode) "Stop annotating" else "Annotate",
+                            tint = if (annotateMode) MaterialTheme.colorScheme.primary else LocalContentColor.current
                         )
                     }
-                    IconButton(onClick = { rotation = (rotation + 1) % 4 }) {
-                        Icon(Icons.Filled.RotateRight, contentDescription = "Rotate")
+                    IconButton(onClick = { showInfo = true }) {
+                        Icon(Icons.Filled.Info, contentDescription = "Document info")
+                    }
+                    IconButton(onClick = { sharePdf() }) {
+                        Icon(Icons.Filled.Share, contentDescription = "Share")
+                    }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Go to page") },
+                                onClick = { showMenu = false; showJump = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (paged) "Continuous view" else "Single page view") },
+                                onClick = { showMenu = false; paged = !paged }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Rotate") },
+                                onClick = { showMenu = false; rotation = (rotation + 1) % 4 }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Export flattened PDF") },
+                                onClick = {
+                                    showMenu = false
+                                    exportFlattenLauncher.launch("${baseName}_annotated.pdf")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export clean (original + annotations)") },
+                                onClick = {
+                                    showMenu = false
+                                    exportCleanLauncher.launch("$baseName.pdf")
+                                }
+                            )
+                        }
                     }
                 }
             )
         },
         bottomBar = {
-            ThumbnailStrip(renderer, count, current, rotation) { index ->
-                scope.launch {
-                    if (paged) pagerState.animateScrollToPage(index)
-                    else listState.animateScrollToItem(index)
+            if (annotateMode) {
+                val selected = editor.selected()
+                Column {
+                    if (tool == AnnotateTool.SELECT && selected != null) {
+                        SelectionBar(
+                            annotation = selected,
+                            onDelete = { editor.deleteSelected() },
+                            onDuplicate = { editor.duplicateSelected() },
+                            onStyle = {
+                                styleSheetForSelection = true
+                                showStyleSheet = true
+                            },
+                            onEdit = if (selected.type == AnnotationType.TEXT_BOX || selected.type == AnnotationType.STICKY_NOTE) {
+                                { editingTextId = selected.id }
+                            } else null,
+                            onDeselect = { editor.select(null) }
+                        )
+                    } else {
+                        ToolOptionsBar(
+                            tool = tool,
+                            style = activeStyle,
+                            onStyleChange = { activeStyle = it },
+                            onOpenMore = {
+                                styleSheetForSelection = false
+                                showStyleSheet = true
+                            }
+                        )
+                    }
+                    AnnotationToolbar(
+                        tool = tool,
+                        onToolChange = { chooseTool(it) },
+                        canUndo = editor.canUndo,
+                        canRedo = editor.canRedo,
+                        onUndo = { editor.undo() },
+                        onRedo = { editor.redo() },
+                        onLayers = { showLayers = true }
+                    )
+                }
+            } else {
+                ThumbnailStrip(renderer, count, current, rotation) { index ->
+                    scope.launch {
+                        if (paged) pagerState.animateScrollToPage(index)
+                        else listState.animateScrollToItem(index)
+                    }
                 }
             }
         }
@@ -219,7 +438,33 @@ private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Un
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1
                 ) { index ->
-                    PdfPage(renderer, index, renderWidth, rotation, ContentScale.Fit, Modifier.fillMaxSize())
+                    val size = pageSizes?.getOrNull(index) ?: (595f to 842f)
+                    val aspect = displayAspect(size, rotation)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.aspectRatio(aspect)) {
+                            PageImage(
+                                renderer = renderer,
+                                index = index,
+                                widthPx = renderWidth,
+                                rotation = rotation,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            PageAnnotationLayer(
+                                index = index,
+                                pageSize = size,
+                                rotation = rotation,
+                                annotateMode = annotateMode,
+                                tool = tool,
+                                activeStyle = activeStyle,
+                                editor = editor,
+                                textPage = textLayout?.getOrNull(index),
+                                onEditText = { editingTextId = it.id },
+                                onOpenNote = { previewNoteId = it.id },
+                                onMessage = { msg -> notify(msg) }
+                            )
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -229,11 +474,122 @@ private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Un
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(count) { index ->
-                        PdfPage(renderer, index, renderWidth, rotation, ContentScale.FillWidth, Modifier.fillMaxWidth())
+                        val size = pageSizes?.getOrNull(index) ?: (595f to 842f)
+                        val aspect = displayAspect(size, rotation)
+                        Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
+                            PageImage(
+                                renderer = renderer,
+                                index = index,
+                                widthPx = renderWidth,
+                                rotation = rotation,
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            PageAnnotationLayer(
+                                index = index,
+                                pageSize = size,
+                                rotation = rotation,
+                                annotateMode = annotateMode,
+                                tool = tool,
+                                activeStyle = activeStyle,
+                                editor = editor,
+                                textPage = textLayout?.getOrNull(index),
+                                onEditText = { editingTextId = it.id },
+                                onOpenNote = { previewNoteId = it.id },
+                                onMessage = { msg -> notify(msg) }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------ sheets & dialogs
+
+    if (showLayers) {
+        LayersSheet(editor = editor, onSelect = { showLayers = false }, onDismiss = { showLayers = false })
+    }
+
+    if (showStyleSheet) {
+        if (styleSheetForSelection) {
+            val sel = editor.selected()
+            if (sel != null) {
+                val fillable = sel.type == AnnotationType.RECTANGLE || sel.type == AnnotationType.ELLIPSE
+                val widthable = sel.type == AnnotationType.FREEHAND || fillable ||
+                    sel.type == AnnotationType.UNDERLINE || sel.type == AnnotationType.STRIKETHROUGH
+                StyleSheet(
+                    title = "Style · ${sel.type.displayName}",
+                    style = AnnotationStyleValue.from(sel.style),
+                    allowFill = fillable,
+                    showWidth = widthable,
+                    showOpacity = true,
+                    recentColors = recentColors,
+                    onStyleChange = { newStyle ->
+                        editor.updateSelectedStyle { it.withStyle(newStyle.toStyle()) }
+                    },
+                    onColorRemembered = { hex ->
+                        editor.rememberColor(hex)
+                        recentColors = settings.recentColors()
+                    },
+                    onDismiss = { showStyleSheet = false }
+                )
+            }
+        } else {
+            val fillable = tool.type == AnnotationType.RECTANGLE || tool.type == AnnotationType.ELLIPSE
+            val widthable = tool == AnnotateTool.FREEHAND || tool.isShape ||
+                tool == AnnotateTool.UNDERLINE || tool == AnnotateTool.STRIKETHROUGH
+            StyleSheet(
+                title = "Style · ${tool.label}",
+                style = activeStyle,
+                allowFill = fillable,
+                showWidth = widthable,
+                showOpacity = true,
+                recentColors = recentColors,
+                onStyleChange = { activeStyle = it },
+                onColorRemembered = { hex ->
+                    editor.rememberColor(hex)
+                    recentColors = settings.recentColors()
+                },
+                onDismiss = { showStyleSheet = false }
+            )
+        }
+    }
+
+    val editing = editingTextId?.let { id -> editor.items.firstOrNull { it.id == id } }
+    if (editing != null) {
+        TextEditorDialog(
+            annotation = editing,
+            showTypography = editing.type == AnnotationType.TEXT_BOX,
+            recentColors = recentColors,
+            onApply = { updated ->
+                editor.mutate(select = updated.id) { list -> list.map { if (it.id == updated.id) updated else it } }
+                editor.rememberColor(updated.style.color)
+                recentColors = settings.recentColors()
+                editingTextId = null
+            },
+            onDismiss = { editingTextId = null }
+        )
+    }
+
+    val previewing = previewNoteId?.let { id -> editor.items.firstOrNull { it.id == id } }
+    if (previewing != null) {
+        NotePreviewDialog(
+            annotation = previewing,
+            onEdit = {
+                previewNoteId = null
+                editingTextId = previewing.id
+            },
+            onDelete = {
+                editor.mutate(select = null) { list -> list.filter { it.id != previewing.id } }
+                previewNoteId = null
+            },
+            onDismiss = { previewNoteId = null }
+        )
+    }
+
+    if (showInfo) {
+        DocumentInfoSheet(info = docInfo, onDismiss = { showInfo = false })
     }
 
     if (showJump) {
@@ -268,6 +624,48 @@ private fun ViewerContent(renderer: PdfRenderer, title: String, onBack: () -> Un
     }
 }
 
+/** Display aspect ratio of a page after applying the viewer rotation quarter turns. */
+private fun displayAspect(size: Pair<Float, Float>, rotation: Int): Float {
+    val w = if (rotation % 2 == 0) size.first else size.second
+    val h = if (rotation % 2 == 0) size.second else size.first
+    return (w / h.coerceAtLeast(1f)).coerceAtLeast(0.05f)
+}
+
+/** Annotation overlay for one page, wired to the shared editor state. */
+@Composable
+private fun PageAnnotationLayer(
+    index: Int,
+    pageSize: Pair<Float, Float>,
+    rotation: Int,
+    annotateMode: Boolean,
+    tool: AnnotateTool,
+    activeStyle: AnnotationStyleValue,
+    editor: AnnotationEditorState,
+    textPage: PageText?,
+    onEditText: (Annotation) -> Unit,
+    onOpenNote: (Annotation) -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val pageAnnotations = editor.items.filter { it.pageIndex == index }
+    AnnotationLayer(
+        pageIndex = index,
+        pageWidthPt = pageSize.first,
+        pageHeightPt = pageSize.second,
+        rotation = rotation,
+        annotations = pageAnnotations,
+        selectedId = if (annotateMode && tool == AnnotateTool.SELECT) editor.selectedId else null,
+        tool = tool,
+        activeStyle = activeStyle,
+        interactive = annotateMode,
+        editor = editor,
+        textPage = textPage,
+        onEditText = onEditText,
+        onOpenNote = onOpenNote,
+        onMessage = onMessage,
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
 @Composable
 private fun ThumbnailStrip(
     renderer: PdfRenderer,
@@ -296,8 +694,28 @@ private fun ThumbnailStrip(
                     )
                     .clickable { onSelect(index) }
             ) {
-                PdfPage(renderer, index, 144, rotation, ContentScale.Fit, Modifier.fillMaxSize())
+                ThumbnailPage(renderer, index, rotation)
             }
+        }
+    }
+}
+
+@Composable
+private fun ThumbnailPage(renderer: PdfRenderer, index: Int, rotation: Int) {
+    val bitmap: Bitmap? by produceState<Bitmap?>(null, renderer, index, rotation) {
+        value = withContext(Dispatchers.IO) { renderPage(renderer, index, 144, rotation) }
+    }
+    val current = bitmap
+    if (current != null) {
+        Image(
+            bitmap = current.asImageBitmap(),
+            contentDescription = "Page ${index + 1}",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
         }
     }
 }
@@ -329,7 +747,7 @@ private fun Modifier.pinchToZoom(onTransform: (Float, Offset) -> Unit): Modifier
     }
 
 @Composable
-private fun PdfPage(
+private fun PageImage(
     renderer: PdfRenderer,
     index: Int,
     widthPx: Int,
@@ -342,7 +760,7 @@ private fun PdfPage(
     }
     val current = bitmap
     if (current == null) {
-        Box(modifier.aspectRatio(PAGE_ASPECT), contentAlignment = Alignment.Center) {
+        Box(modifier, contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
     } else {
@@ -359,7 +777,7 @@ private fun renderPage(renderer: PdfRenderer, index: Int, widthPx: Int, rotation
     synchronized(renderer) {
         renderer.openPage(index).use { page ->
             val scale = widthPx.toFloat() / page.width
-            val bitmap = Bitmap.createBitmap(widthPx, (page.height * scale).toInt(), Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(widthPx, (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             if (rotation == 0) bitmap else rotate(bitmap, rotation)

@@ -11,6 +11,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -18,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.docforge.app.data.ThemeMode
 
 object Routes {
     const val HOME = "home"
@@ -27,10 +29,24 @@ object Routes {
 }
 
 @Composable
-fun DocForgeNav(vm: DocumentViewModel) {
+fun DocForgeNav(
+    vm: DocumentViewModel,
+    incomingUri: Uri?,
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit
+) {
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val showBar = route == Routes.HOME || route == Routes.TOOLS
+
+    // A PDF shared/opened from another app: register it and jump straight to the viewer.
+    LaunchedEffect(incomingUri) {
+        if (incomingUri != null) {
+            vm.open(incomingUri) { name ->
+                nav.navigate(Routes.viewer(incomingUri.toString(), name)) { launchSingleTop = true }
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -68,7 +84,11 @@ fun DocForgeNav(vm: DocumentViewModel) {
             modifier = Modifier.padding(padding)
         ) {
             composable(Routes.HOME) {
-                HomeScreen(vm) { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+                HomeScreen(
+                    vm = vm,
+                    themeMode = themeMode,
+                    onThemeChange = onThemeChange
+                ) { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
             }
             composable(Routes.TOOLS) {
                 ToolsScreen(vm)

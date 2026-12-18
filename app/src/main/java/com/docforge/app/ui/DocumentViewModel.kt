@@ -36,6 +36,12 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         _status.value = message
     }
 
+    /** Clears the persisted recent documents list. */
+    fun clearRecents() {
+        store.clear()
+        _recents.value = emptyList()
+    }
+
     fun merge(inputs: List<Uri>, output: Uri) {
         perform("Merging…", { "Merged successfully" }) { repo.merge(inputs, output) }
     }

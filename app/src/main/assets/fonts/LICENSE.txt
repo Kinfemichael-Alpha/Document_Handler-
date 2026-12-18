@@ -1,0 +1,27 @@
+Bundled fonts
+=============
+
+The files in this folder are latin-subset TrueType fonts downloaded from the
+Fontsource CDN and are licensed under the SIL Open Font License, Version 1.1:
+
+  Inter-Regular.ttf, Inter-Bold.ttf, Inter-Italic.ttf, Inter-BoldItalic.ttf
+      Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+
+  SourceSerif-Regular.ttf, SourceSerif-Bold.ttf, SourceSerif-Italic.ttf,
+  SourceSerif-BoldItalic.ttf
+      Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font
+      Name 'Source'. Source is a trademark of Adobe in the United States
+      and/or other countries.
+
+  JetBrainsMono-Regular.ttf, JetBrainsMono-Bold.ttf, JetBrainsMono-Italic.ttf,
+  JetBrainsMono-BoldItalic.ttf
+      Copyright 2020 The JetBrains Mono Project Authors
+      (https://github.com/JetBrains/JetBrainsMono)
+
+SIL Open Font License, Version 1.1
+----------------------------------
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is available with a FAQ at: https://openfontlicense.org
+
+The full license text is available at:
+https://openfontlicense.org/open-font-license-official-text/

@@ -36,6 +36,11 @@ class RecentStore(private val context: Context) {
         prefs.edit().putString(KEY, array.toString()).apply()
     }
 
+    /** Removes all stored recent documents. */
+    fun clear() {
+        prefs.edit().remove(KEY).apply()
+    }
+
     private companion object {
         const val KEY = "recent_docs"
         const val MAX_ITEMS = 10
