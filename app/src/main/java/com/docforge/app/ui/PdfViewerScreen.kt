@@ -83,6 +83,7 @@ private const val MAX_ZOOM = 2.5f
 private const val MAX_TEXTURE_WIDTH = 2048f
 private const val PAGE_ASPECT = 0.707f
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfViewerScreen(uri: Uri, title: String, onBack: () -> Unit) {
     val context = LocalContext.current
