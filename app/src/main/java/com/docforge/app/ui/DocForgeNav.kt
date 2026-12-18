@@ -1,0 +1,89 @@
+package com.docforge.app.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+
+object Routes {
+    const val HOME = "home"
+    const val TOOLS = "tools"
+    const val VIEWER = "viewer/{uri}/{name}"
+    fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
+}
+
+@Composable
+fun DocForgeNav(vm: DocumentViewModel) {
+    val nav = rememberNavController()
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    val showBar = route == Routes.HOME || route == Routes.TOOLS
+
+    Scaffold(
+        bottomBar = {
+            if (showBar) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = route == Routes.HOME,
+                        onClick = {
+                            nav.navigate(Routes.HOME) {
+                                launchSingleTop = true
+                                popUpTo(Routes.HOME) { inclusive = false }
+                            }
+                        },
+                        icon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                        label = { Text("Documents") }
+                    )
+                    NavigationBarItem(
+                        selected = route == Routes.TOOLS,
+                        onClick = {
+                            nav.navigate(Routes.TOOLS) {
+                                launchSingleTop = true
+                                popUpTo(Routes.HOME) { inclusive = false }
+                            }
+                        },
+                        icon = { Icon(Icons.Filled.Build, contentDescription = null) },
+                        label = { Text("Tools") }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = Routes.HOME,
+            modifier = Modifier.padding(padding)
+        ) {
+            composable(Routes.HOME) {
+                HomeScreen(vm) { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+            }
+            composable(Routes.TOOLS) {
+                ToolsScreen(vm)
+            }
+            composable(
+                Routes.VIEWER,
+                arguments = listOf(
+                    navArgument("uri") { type = NavType.StringType },
+                    navArgument("name") { type = NavType.StringType }
+                )
+            ) { entry ->
+                val uri = Uri.parse(entry.arguments?.getString("uri").orEmpty())
+                val name = entry.arguments?.getString("name").orEmpty()
+                PdfViewerScreen(uri = uri, title = name) { nav.popBackStack() }
+            }
+        }
+    }
+}
