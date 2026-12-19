@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files the camera app may write: only the scan captures in the app cache. -->
+<!-- Files the camera app may write (scan captures) and the template PDFs the viewer opens. -->
 <paths>
     <cache-path name="scan_captures" path="." />
+    <files-path name="templates" path="templates/" />
 </paths>

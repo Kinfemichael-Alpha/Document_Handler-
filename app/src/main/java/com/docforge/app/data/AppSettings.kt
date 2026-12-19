@@ -1,6 +1,9 @@
 package com.docforge.app.data
 
 import android.content.Context
+import com.docforge.app.pdf.WatermarkPosition
+import com.docforge.app.pdf.WatermarkSpec
+import org.json.JSONObject
 
 enum class ThemeMode(val key: String, val label: String) {
     SYSTEM("system", "System"),
@@ -12,7 +15,11 @@ enum class ThemeMode(val key: String, val label: String) {
     }
 }
 
-/** Small SharedPreferences store for app settings (theme mode and recent annotation colors). */
+/**
+ * Small SharedPreferences store for app settings: theme mode, recent annotation colors, the
+ * Tools grid order, the pinned quick actions and the last watermark configuration (used by the
+ * Batch screen so one watermark can be applied to many files).
+ */
 class AppSettings(context: Context) {
 
     private val prefs = context.getSharedPreferences("docforge_settings", Context.MODE_PRIVATE)
@@ -20,6 +27,23 @@ class AppSettings(context: Context) {
     var themeMode: ThemeMode
         get() = ThemeMode.fromKey(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.key))
         set(value) = prefs.edit().putString(KEY_THEME, value.key).apply()
+
+    /** Keys of the Tools grid in the user's order. Unknown keys are ignored by the UI. */
+    var toolOrder: List<String>
+        get() = prefs.getString(KEY_TOOL_ORDER, null)
+            ?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        set(value) = prefs.edit().putString(KEY_TOOL_ORDER, value.joinToString(",")).apply()
+
+    /** Up to three tool keys shown as quick actions on the Home screen. */
+    var pinnedTools: List<String>
+        get() = prefs.getString(KEY_PINNED, null)
+            ?.split(',')?.filter { it.isNotBlank() }?.take(MAX_PINNED) ?: emptyList()
+        set(value) = prefs.edit().putString(KEY_PINNED, value.take(MAX_PINNED).joinToString(",")).apply()
+
+    /** Speech rate used by Read Aloud (0.5x .. 2x). */
+    var speechRate: Float
+        get() = prefs.getFloat(KEY_SPEECH_RATE, 1f).coerceIn(0.5f, 2f)
+        set(value) = prefs.edit().putFloat(KEY_SPEECH_RATE, value.coerceIn(0.5f, 2f)).apply()
 
     fun recentColors(): List<String> =
         prefs.getString(KEY_RECENT_COLORS, null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
@@ -30,9 +54,48 @@ class AppSettings(context: Context) {
         prefs.edit().putString(KEY_RECENT_COLORS, updated.joinToString(",")).apply()
     }
 
+    /** Remembers the last watermark so the Batch screen can reuse it without a document open. */
+    fun saveWatermark(spec: WatermarkSpec) {
+        val json = JSONObject()
+            .put("text", spec.text)
+            .put("font", spec.fontFamily)
+            .put("size", spec.fontSize.toDouble())
+            .put("color", spec.color)
+            .put("opacity", spec.opacity.toDouble())
+            .put("rotation", spec.rotation.toDouble())
+            .put("position", spec.position.name)
+            .put("pageMode", spec.pageMode.name)
+            .put("range", spec.pageRange)
+        prefs.edit().putString(KEY_WATERMARK, json.toString()).apply()
+    }
+
+    fun savedWatermark(): WatermarkSpec? {
+        val raw = prefs.getString(KEY_WATERMARK, null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            WatermarkSpec(
+                text = o.optString("text", "CONFIDENTIAL"),
+                fontFamily = o.optString("font", "Inter"),
+                fontSize = o.optDouble("size", 48.0).toFloat(),
+                color = o.optString("color", "#808080"),
+                opacity = o.optDouble("opacity", 0.3).toFloat(),
+                rotation = o.optDouble("rotation", 45.0).toFloat(),
+                position = runCatching {
+                    WatermarkPosition.valueOf(o.optString("position", WatermarkPosition.CENTER.name))
+                }.getOrDefault(WatermarkPosition.CENTER),
+                pageRange = o.optString("range", "")
+            )
+        }.getOrNull()
+    }
+
     private companion object {
         const val KEY_THEME = "theme_mode"
         const val KEY_RECENT_COLORS = "recent_colors"
+        const val KEY_TOOL_ORDER = "tool_order"
+        const val KEY_PINNED = "pinned_tools"
+        const val KEY_SPEECH_RATE = "speech_rate"
+        const val KEY_WATERMARK = "saved_watermark"
         const val MAX_RECENT_COLORS = 8
+        const val MAX_PINNED = 3
     }
 }

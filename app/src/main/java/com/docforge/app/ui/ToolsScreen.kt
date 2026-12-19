@@ -9,24 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TextSnippet
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.DriveFileRenameOutline
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Merge
-import androidx.compose.material.icons.filled.Rotate90DegreesCw
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -36,16 +23,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.docforge.app.data.AppSettings
 
+/**
+ * The Tools grid. The order comes from AppSettings, so the Customize screen can reorder it, and a
+ * new tool only needs one entry in [ToolCatalog]. Merge, split and Read aloud open a file picker
+ * before they need a screen; every other card navigates to its tool route.
+ */
 @Composable
-fun ToolsScreen(vm: DocumentViewModel, onOpenTool: (String) -> Unit = {}) {
+fun ToolsScreen(
+    vm: DocumentViewModel,
+    onOpenTool: (String) -> Unit = {},
+    onOpenDocument: (Uri, String) -> Unit = { _, _ -> }
+) {
+    val context = LocalContext.current
+    val settings = remember { AppSettings(context.applicationContext) }
+    // Re-read the saved order whenever the screen comes back to the front.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val orderKeys by produceState(settings.toolOrder, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) value = settings.toolOrder
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        awaitDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val status by vm.status.collectAsState()
+
     var pendingMerge by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var pendingSplit by remember { mutableStateOf<Uri?>(null) }
 
@@ -80,105 +93,90 @@ fun ToolsScreen(vm: DocumentViewModel, onOpenTool: (String) -> Unit = {}) {
             folderPicker.launch(null)
         }
     }
+    val pickRead = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onOpenDocument(uri, documentName(context, uri))
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ToolCard(
-            icon = Icons.Filled.Merge,
-            title = "Merge PDFs",
-            subtitle = "Combine two or more files into one"
-        ) { pickMerge.launch(arrayOf("application/pdf")) }
+    fun openTool(tool: ToolEntry) {
+        when (tool.key) {
+            "merge" -> pickMerge.launch(arrayOf("application/pdf"))
+            "split" -> pickSplit.launch(arrayOf("application/pdf"))
+            "read" -> pickRead.launch(arrayOf("application/pdf"))
+            else -> tool.route?.let(onOpenTool)
+        }
+    }
 
-        ToolCard(
-            icon = Icons.Filled.ContentCut,
-            title = "Split PDF",
-            subtitle = "Save each page as its own file in a folder you choose"
-        ) { pickSplit.launch(arrayOf("application/pdf")) }
+    val tools = ToolCatalog.ordered(orderKeys)
 
-        ToolCard(
-            icon = Icons.Filled.Rotate90DegreesCw,
-            title = "Page manager",
-            subtitle = "Rotate, reorder, duplicate, delete, insert blank pages and extract"
-        ) { onOpenTool(Routes.PAGES) }
+    GlassBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            tools.chunked(2).forEach { rowTools ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowTools.forEach { tool ->
+                        ToolCard(
+                            tool = tool,
+                            modifier = Modifier.weight(1f),
+                            onClick = { openTool(tool) }
+                        )
+                    }
+                    if (rowTools.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
 
-        ToolCard(
-            icon = Icons.Filled.Compress,
-            title = "Compress PDF",
-            subtitle = "Shrink images with quality presets or a custom DPI and quality"
-        ) { onOpenTool(Routes.COMPRESS) }
-
-        ToolCard(
-            icon = Icons.Filled.Image,
-            title = "Watermark",
-            subtitle = "Add a text or image watermark with live preview"
-        ) { onOpenTool(Routes.WATERMARK) }
-
-        ToolCard(
-            icon = Icons.Filled.DriveFileRenameOutline,
-            title = "Metadata editor",
-            subtitle = "View and edit document info, or scrub all metadata"
-        ) { onOpenTool(Routes.METADATA) }
-
-        ToolCard(
-            icon = Icons.Filled.Lock,
-            title = "Password protection",
-            subtitle = "Encrypt with a password or remove an existing password"
-        ) { onOpenTool(Routes.ENCRYPT) }
-
-        ToolCard(
-            icon = Icons.Filled.Block,
-            title = "Redaction",
-            subtitle = "Remove hidden text and images under redaction boxes for good"
-        ) { onOpenTool(Routes.REDACT) }
-
-        ToolCard(
-            icon = Icons.AutoMirrored.Filled.TextSnippet,
-            title = "OCR (searchable scans)",
-            subtitle = "Read scanned pages on device, correct the text and save a searchable PDF"
-        ) { onOpenTool(Routes.OCR) }
-
-        ToolCard(
-            icon = Icons.Filled.DocumentScanner,
-            title = "Scan",
-            subtitle = "Capture pages, fix the corners, enhance and save one PDF"
-        ) { onOpenTool(Routes.SCAN) }
-
-        ToolCard(
-            icon = Icons.Filled.SwapHoriz,
-            title = "Convert",
-            subtitle = "PDF to text, HTML, Markdown or images and back, all offline"
-        ) { onOpenTool(Routes.CONVERT) }
-
-        if (status.isNotEmpty()) {
-            Spacer(Modifier.size(4.dp))
-            Text(status, style = MaterialTheme.typography.bodyMedium)
+            if (status.isNotEmpty()) {
+                Spacer(Modifier.size(4.dp))
+                Text(status, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
 
 @Composable
-private fun ToolCard(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun ToolCard(tool: ToolEntry, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.height(132.dp),
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(Glass.cornerMedium),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        )
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.size(16.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall)
-            }
+            Icon(
+                tool.icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp)
+            )
+            Text(
+                tool.title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                tool.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

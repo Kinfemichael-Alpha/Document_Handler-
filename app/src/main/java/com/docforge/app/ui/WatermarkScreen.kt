@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.docforge.app.annotations.FontCatalog
+import com.docforge.app.data.AppSettings
 import com.docforge.app.pdf.WatermarkPageMode
 import com.docforge.app.pdf.WatermarkPosition
 import com.docforge.app.pdf.WatermarkSpec
@@ -71,6 +72,7 @@ import kotlin.math.roundToInt
 fun WatermarkScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val settings = remember { AppSettings(context.applicationContext) }
     val fonts = rememberDocFonts(context)
     val measurer = rememberTextMeasurer()
 
@@ -161,7 +163,11 @@ fun WatermarkScreen(onBack: () -> Unit) {
                 }
                 busy = false
                 attempted.fold(
-                    onSuccess = { count -> message = "Watermark added to $count page(s)." },
+                    onSuccess = { count ->
+                        // Remember the configuration so Batch can reuse it for many files.
+                        settings.saveWatermark(current)
+                        message = "Watermark added to $count page(s). This setup is saved for Batch."
+                    },
                     onFailure = { message = "Failed: ${it.message}" }
                 )
             }

@@ -34,6 +34,10 @@ object Routes {
     const val OCR = "ocr"
     const val SCAN = "scan"
     const val CONVERT = "convert"
+    const val COMPARE = "compare"
+    const val BATCH = "batch"
+    const val TEMPLATES = "templates"
+    const val CUSTOMIZE = "customize"
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
 
@@ -69,7 +73,7 @@ fun DocForgeNav(
                                 popUpTo(Routes.HOME) { inclusive = false }
                             }
                         },
-                        icon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                        icon = { Icon(Icons.Filled.Description, contentDescription = "Documents") },
                         label = { Text("Documents") }
                     )
                     NavigationBarItem(
@@ -80,7 +84,7 @@ fun DocForgeNav(
                                 popUpTo(Routes.HOME) { inclusive = false }
                             }
                         },
-                        icon = { Icon(Icons.Filled.Build, contentDescription = null) },
+                        icon = { Icon(Icons.Filled.Build, contentDescription = "Tools") },
                         label = { Text("Tools") }
                     )
                 }
@@ -96,11 +100,18 @@ fun DocForgeNav(
                 HomeScreen(
                     vm = vm,
                     themeMode = themeMode,
-                    onThemeChange = onThemeChange
-                ) { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+                    onThemeChange = onThemeChange,
+                    onOpen = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) },
+                    onOpenTool = { target -> nav.navigate(target) },
+                    onCustomize = { nav.navigate(Routes.CUSTOMIZE) }
+                )
             }
             composable(Routes.TOOLS) {
-                ToolsScreen(vm, onOpenTool = { route -> nav.navigate(route) })
+                ToolsScreen(
+                    vm = vm,
+                    onOpenTool = { target -> nav.navigate(target) },
+                    onOpenDocument = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+                )
             }
             composable(Routes.PAGES) { PageManagerScreen { nav.popBackStack() } }
             composable(Routes.COMPRESS) { CompressScreen { nav.popBackStack() } }
@@ -111,6 +122,15 @@ fun DocForgeNav(
             composable(Routes.OCR) { OcrScreen { nav.popBackStack() } }
             composable(Routes.SCAN) { ScanScreen { nav.popBackStack() } }
             composable(Routes.CONVERT) { ConvertScreen { nav.popBackStack() } }
+            composable(Routes.COMPARE) { CompareScreen { nav.popBackStack() } }
+            composable(Routes.BATCH) { BatchScreen { nav.popBackStack() } }
+            composable(Routes.TEMPLATES) {
+                TemplatesScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpen = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+                )
+            }
+            composable(Routes.CUSTOMIZE) { CustomizeScreen { nav.popBackStack() } }
             composable(
                 Routes.VIEWER,
                 arguments = listOf(

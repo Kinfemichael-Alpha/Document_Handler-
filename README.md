@@ -269,3 +269,82 @@ page of a hit. Matching with OCR text is what makes a scanned document searchabl
 - Convert screen: PDF → Text, HTML, Markdown and Images (PNG/JPEG, page range, DPI); Images → PDF, Text → PDF, Markdown → PDF, HTML → PDF, EPUB → Text
 - Viewer: "Find text" search that uses OCR text when available
 - Manifest: camera permission and FileProvider for scans; INTERNET and ACCESS_NETWORK_STATE permissions explicitly removed, so the app stays offline even though the OCR library declares the network-state permission
+
+# DocForge v5 — Compare, Batch, Read Aloud, Templates and Final Polish
+
+## Project structure (new and changed files)
+
+New:
+- `app/src/main/java/com/docforge/app/pdf/CompareTools.kt` — line diff (LCS), page alignment, coloured PDF report
+- `app/src/main/java/com/docforge/app/pdf/BatchTools.kt` — `BatchWorker` abstraction, five workers, `BatchRegistry`, `BatchRunner`
+- `app/src/main/java/com/docforge/app/pdf/TemplateLibrary.kt` — nine built-in templates, save page as template, template listing
+- `app/src/main/java/com/docforge/app/ui/CompareScreen.kt` — text diff, visual wipe diff, report export
+- `app/src/main/java/com/docforge/app/ui/BatchScreen.kt` — multi-file picker, operation picker, folder output, per-file progress
+- `app/src/main/java/com/docforge/app/ui/TemplatesScreen.kt` — template grid with previews and page save
+- `app/src/main/java/com/docforge/app/ui/CustomizeScreen.kt` — drag reorder of tools, up to three pins
+- `app/src/main/java/com/docforge/app/ui/ToolCatalog.kt` — one list of tools shared by Tools grid, Home and Customize
+- `app/src/main/java/com/docforge/app/ui/ReadAloud.kt` — `ReadUnit`, `ReadUnits`, `SpeechReader`, highlight and bar
+- `app/src/main/java/com/docforge/app/ui/Glass.kt` — translucent surfaces, corners and gradient background
+- `app/src/main/java/com/docforge/app/ui/AppErrors.kt` — error flow, `guard`, crash guard
+- `app/src/main/res/xml/file_paths.xml` — adds the template folder to the FileProvider
+
+Changed:
+- `app/src/main/java/com/docforge/app/data/AppSettings.kt` — tool order, pinned tools, speech rate, saved watermark
+- `app/src/main/java/com/docforge/app/ui/ToolsScreen.kt` — ordered 2-column grid, glass cards, Read aloud picker, compare/batch/templates cards
+- `app/src/main/java/com/docforge/app/ui/HomeScreen.kt` — dashboard: recents with thumbnails, quick actions, all tools
+- `app/src/main/java/com/docforge/app/ui/DocForgeNav.kt` — routes for compare, batch, templates, customize
+- `app/src/main/java/com/docforge/app/ui/DocForgeRoot.kt` — error Snackbar host
+- `app/src/main/java/com/docforge/app/ui/PdfViewerScreen.kt` — Read aloud button and bar, line highlight, auto-scroll, two-page spread on tablets
+- `app/src/main/java/com/docforge/app/ui/WatermarkScreen.kt` — saves the used watermark for Batch
+- `app/src/main/java/com/docforge/app/DocForgeApp.kt` — installs the crash guard
+- `app/src/main/AndroidManifest.xml` — TTS service query (Read Aloud package visibility)
+- `app/build.gradle.kts` — versionCode 5, versionName 5.0.0
+
+Deleted: none.
+
+## Implementation notes
+
+### Read Aloud highlight sync
+`PdfTextLayout` already returns one box per word with normalized display coordinates. `ReadUnits.pageUnits()`
+sorts those boxes top-to-bottom and left-to-right and groups boxes whose top edge is within 1.2% of the page
+height; each group becomes one `ReadUnit` (joined text plus the union rectangle). One unit is one TTS utterance,
+with its list index as the utterance id. `UtteranceProgressListener.onStart(id)` therefore gives the exact line to
+highlight, and `onDone` advances to the next line. No word timings or engine callbacks are needed, and the same
+rectangles drive the translucent highlight drawn over the page. The active page is scrolled into view in both the
+continuous list and the paged (and two-page spread) view. `SpeechReader` selects an English voice whose
+`isNetworkConnectionRequired` is false, and tells the user when no offline English voice is installed. Rate is
+applied with `setSpeechRate` (0.5x / 1x / 1.5x / 2x) and is stored in `AppSettings`.
+
+### Batch abstraction
+`BatchWorker` owns one operation: id, label, output extension and MIME type, an optional need for the password or
+the watermark, and `run(source, output, config)`. Workers are registered in `BatchRegistry`; the screen is built
+from that list, so a new operation needs no screen changes. `BatchRunner` creates the output file inside the chosen
+`OpenDocumentTree` folder, adds a suffix so inputs are never overwritten, runs one file at a time on the IO
+dispatcher, and reports a `BatchProgress` entry per file (pending, running, done, failed). Failed files keep their
+message and never stop the run; the final `BatchSummary` has the success and failure counts.
+
+### Compare
+Both PDFs are read page by page with `PDFTextStripper`. Page counts are compared first; extra pages are shown as
+fully added or removed. Inside a page pair, lines are aligned with a longest-common-subsequence table (capped, with
+a set-based fallback for very large pages). The visual diff renders both pages with `PdfRenderer` and draws page B
+over page A clipped at a divider fraction that the user drags. The report is a real PDF with green additions, red
+deletions and page headers.
+
+### Templates and polish
+Built-in templates are generated with PdfBox standard fonts into `files/templates/`, exposed through the existing
+FileProvider, and opened by the normal viewer. A saved page is imported into a new single-page document.
+Glass surfaces use `Color.copy(alpha = 0.72f)`, 16–24 dp corners and a thin light border; because Compose has no
+error boundary, tool errors are reported through `AppErrors` to a Snackbar at the root and the crash guard logs
+anything that escapes.
+
+## Changelog — v5
+- Compare screen: text diff with green additions and red deletions, page alignment with page-count note, visual wipe diff, PDF report export
+- Batch screen: compress, watermark, convert to text, rotate and password protect many files into one folder, with per-file progress and a success/failure summary
+- Read aloud: offline TTS with line highlight, auto-scroll, play/pause/stop and 0.5x–2x speed
+- Templates: blank A4/Letter, lined, grid, meeting notes, invoice, receipt, to-do and cover pages; save any page as a template
+- Custom shortcuts: drag to reorder the Tools grid, pin up to three quick actions on Home
+- Home dashboard: recents with page thumbnails, quick actions, all-tools grid
+- Liquid-glass surfaces, rounded corners and gradients; readable in light and dark mode
+- Content descriptions on icon buttons, 48 dp tap targets, friendlier empty states
+- Tool errors reach a root Snackbar; unexpected crashes are logged by the crash guard
+- Tablet (>= 600 dp) paged view shows a two-page spread

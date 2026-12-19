@@ -3,17 +3,26 @@ package com.docforge.app.ui
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.docforge.app.data.AppSettings
 import com.docforge.app.data.ThemeMode
@@ -33,15 +42,28 @@ fun DocForgeRoot(vm: DocumentViewModel = viewModel(), incomingUri: Uri? = null) 
     } else {
         if (dark) darkColorScheme() else lightColorScheme()
     }
+
+    // Errors from any tool land here as a Snackbar instead of a crash dialog.
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(snackbar) {
+        AppErrors.messages.collect { message -> snackbar.showSnackbar(message) }
+    }
+
     MaterialTheme(colorScheme = colors) {
-        DocForgeNav(
-            vm = vm,
-            incomingUri = incomingUri,
-            themeMode = themeMode,
-            onThemeChange = { mode ->
-                themeMode = mode
-                settings.themeMode = mode
-            }
-        )
+        Box(Modifier.fillMaxSize()) {
+            DocForgeNav(
+                vm = vm,
+                incomingUri = incomingUri,
+                themeMode = themeMode,
+                onThemeChange = { mode ->
+                    themeMode = mode
+                    settings.themeMode = mode
+                }
+            )
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+            )
+        }
     }
 }

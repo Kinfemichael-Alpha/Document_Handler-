@@ -20,6 +20,16 @@
         android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
 
+    <!--
+      Read Aloud uses the offline text-to-speech engine. Android 11+ hides other apps from this
+      app unless the TTS service intent is declared here.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".DocForgeApp"
         android:allowBackup="false"

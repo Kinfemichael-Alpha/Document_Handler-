@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Info
@@ -165,7 +167,10 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     val settings = remember { AppSettings(appContext) }
     val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings) }
 
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     var paged by rememberSaveable { mutableStateOf(false) }
+    // On tablets (>= 600 dp) a paged view shows a two-page spread.
+    val spread = paged && wide
     var rotation by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var renderZoom by remember { mutableFloatStateOf(1f) }
@@ -191,8 +196,17 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     var showSearch by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    val pagerState = rememberPagerState(pageCount = { count })
-    val current = if (paged) pagerState.currentPage else listState.firstVisibleItemIndex
+    val pagerState = rememberPagerState(pageCount = { if (paged && wide) (count + 1) / 2 else count })
+    val current = if (paged) pagerState.currentPage * (if (spread) 2 else 1) else listState.firstVisibleItemIndex
+
+    /** Scrolls to a page in either view mode, and to the right spread on a wide screen. */
+    fun goToPage(index: Int) {
+        val target = index.coerceIn(0, count - 1)
+        scope.launch {
+            if (paged) pagerState.scrollToPage(if (spread) target / 2 else target)
+            else listState.scrollToItem(target)
+        }
+    }
 
     fun notify(message: String) {
         scope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Short) }
@@ -257,6 +271,62 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
         }
     }
 
+    // Read Aloud: lines come from the real text boxes, and TTS reads one line at a time.
+    val reader = remember { SpeechReader(appContext) }
+    val readUnits by produceState<List<ReadUnit>>(emptyList(), textLayout) {
+        value = withContext(Dispatchers.Default) {
+            textLayout?.let { ReadUnits.build(it) } ?: emptyList()
+        }
+    }
+    var reading by remember { mutableStateOf(false) }
+    var readIndex by remember { mutableIntStateOf(-1) }
+    var speechRate by remember { mutableFloatStateOf(settings.speechRate) }
+    val activeUnit = readUnits.getOrNull(readIndex)
+
+    LaunchedEffect(reader, readUnits) {
+        reader.onProblem = { message ->
+            reading = false
+            readIndex = -1
+            notify(message)
+        }
+        reader.onFinished = {
+            reading = false
+            readIndex = -1
+        }
+        reader.onUnit = { index ->
+            readIndex = index
+            val unit = readUnits.getOrNull(index)
+            if (unit != null) goToPage(unit.pageIndex)
+        }
+    }
+
+    DisposableEffect(reader) {
+        onDispose { reader.release() }
+    }
+
+    fun toggleReading() {
+        if (reading) {
+            reader.stop()
+            reading = false
+            readIndex = -1
+            return
+        }
+        val start = readUnits.indexOfFirst { it.pageIndex >= current }
+        if (start < 0) {
+            notify(
+                if (textLayout.isNullOrEmpty()) {
+                    "No selectable text in this document. Run OCR first for scanned pages."
+                } else {
+                    "There is nothing left to read after this page."
+                }
+            )
+            return
+        }
+        reading = true
+        reader.setRate(speechRate)
+        reader.start(readUnits, start)
+    }
+
     LaunchedEffect(showInfo) {
         if (showInfo) {
             docInfo = null
@@ -276,8 +346,12 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     }
 
     LaunchedEffect(paged) {
-        if (paged) pagerState.scrollToPage(listState.firstVisibleItemIndex)
-        else listState.scrollToItem(pagerState.currentPage)
+        if (paged) {
+            val fromList = listState.firstVisibleItemIndex
+            pagerState.scrollToPage(if (wide) fromList / 2 else fromList)
+        } else {
+            listState.scrollToItem(pagerState.currentPage * (if (wide) 2 else 1))
+        }
     }
 
     val renderScale = min(renderZoom, MAX_TEXTURE_WIDTH / screenWidthPx.toFloat())
@@ -360,6 +434,13 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                     }
                     IconButton(onClick = { showInfo = true }) {
                         Icon(Icons.Filled.Info, contentDescription = "Document info")
+                    }
+                    IconButton(onClick = { toggleReading() }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (reading) "Stop reading aloud" else "Read aloud",
+                            tint = if (reading) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                        )
                     }
                     IconButton(onClick = { sharePdf() }) {
                         Icon(Icons.Filled.Share, contentDescription = "Share")
@@ -445,11 +526,28 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                     )
                 }
             } else {
-                ThumbnailStrip(renderer, count, current, rotation) { index ->
-                    scope.launch {
-                        if (paged) pagerState.animateScrollToPage(index)
-                        else listState.animateScrollToItem(index)
+                Column {
+                    if (reading) {
+                        ReadAloudBar(
+                            speaking = reader.speaking,
+                            paused = reader.paused,
+                            rate = speechRate,
+                            line = activeUnit?.text.orEmpty(),
+                            onPause = { reader.pause() },
+                            onResume = { reader.resume() },
+                            onStop = {
+                                reader.stop()
+                                reading = false
+                                readIndex = -1
+                            },
+                            onRateChange = { value ->
+                                speechRate = value
+                                settings.speechRate = value
+                                reader.setRate(value)
+                            }
+                        )
                     }
+                    ThumbnailStrip(renderer, count, current, rotation) { index -> goToPage(index) }
                 }
             }
         }
@@ -479,33 +577,51 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1
-                ) { index ->
-                    val size = pageSizes?.getOrNull(index) ?: (595f to 842f)
-                    val aspect = displayAspect(size, rotation)
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Box(Modifier.aspectRatio(aspect)) {
-                            PageImage(
-                                renderer = renderer,
-                                index = index,
-                                widthPx = renderWidth,
-                                rotation = rotation,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            PageAnnotationLayer(
-                                index = index,
-                                pageSize = size,
-                                rotation = rotation,
-                                annotateMode = annotateMode,
-                                tool = tool,
-                                activeStyle = activeStyle,
-                                editor = editor,
-                                textPage = textLayout?.getOrNull(index),
-                                onEditText = { editingTextId = it.id },
-                                onOpenNote = { previewNoteId = it.id },
-                                onPlaceSignature = { pt -> placeSignature(index, size, pt) },
-                                onMessage = { msg -> notify(msg) }
-                            )
+                ) { slot ->
+                    if (spread) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val first = slot * 2
+                            val firstSize = pageSizes?.getOrNull(first) ?: (595f to 842f)
+                            Box(Modifier.weight(1f).aspectRatio(displayAspect(firstSize, rotation))) {
+                                PageSlot(
+                                    renderer, first, firstSize, rotation, renderWidth,
+                                    ContentScale.Fit, annotateMode, tool, activeStyle, editor,
+                                    textLayout?.getOrNull(first), activeUnit,
+                                    { editingTextId = it.id }, { previewNoteId = it.id },
+                                    { pt -> placeSignature(first, firstSize, pt) }, { notify(it) }
+                                )
+                            }
+                            val second = first + 1
+                            if (second < count) {
+                                val secondSize = pageSizes?.getOrNull(second) ?: (595f to 842f)
+                                Box(Modifier.weight(1f).aspectRatio(displayAspect(secondSize, rotation))) {
+                                    PageSlot(
+                                        renderer, second, secondSize, rotation, renderWidth,
+                                        ContentScale.Fit, annotateMode, tool, activeStyle, editor,
+                                        textLayout?.getOrNull(second), activeUnit,
+                                        { editingTextId = it.id }, { previewNoteId = it.id },
+                                        { pt -> placeSignature(second, secondSize, pt) }, { notify(it) }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val size = pageSizes?.getOrNull(slot) ?: (595f to 842f)
+                        val aspect = displayAspect(size, rotation)
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.aspectRatio(aspect)) {
+                                PageSlot(
+                                    renderer, slot, size, rotation, renderWidth,
+                                    ContentScale.Fit, annotateMode, tool, activeStyle, editor,
+                                    textLayout?.getOrNull(slot), activeUnit,
+                                    { editingTextId = it.id }, { previewNoteId = it.id },
+                                    { pt -> placeSignature(slot, size, pt) }, { notify(it) }
+                                )
+                            }
                         }
                     }
                 }
@@ -520,27 +636,12 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                         val size = pageSizes?.getOrNull(index) ?: (595f to 842f)
                         val aspect = displayAspect(size, rotation)
                         Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
-                            PageImage(
-                                renderer = renderer,
-                                index = index,
-                                widthPx = renderWidth,
-                                rotation = rotation,
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            PageAnnotationLayer(
-                                index = index,
-                                pageSize = size,
-                                rotation = rotation,
-                                annotateMode = annotateMode,
-                                tool = tool,
-                                activeStyle = activeStyle,
-                                editor = editor,
-                                textPage = textLayout?.getOrNull(index),
-                                onEditText = { editingTextId = it.id },
-                                onOpenNote = { previewNoteId = it.id },
-                                onPlaceSignature = { pt -> placeSignature(index, size, pt) },
-                                onMessage = { msg -> notify(msg) }
+                            PageSlot(
+                                renderer, index, size, rotation, renderWidth,
+                                ContentScale.FillWidth, annotateMode, tool, activeStyle, editor,
+                                textLayout?.getOrNull(index), activeUnit,
+                                { editingTextId = it.id }, { previewNoteId = it.id },
+                                { pt -> placeSignature(index, size, pt) }, { notify(it) }
                             )
                         }
                     }
@@ -669,12 +770,7 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
         TextSearchDialog(
             pages = searchDocument?.pages,
             source = searchDocument?.source ?: TextSource.PDF_TEXT,
-            onGoToPage = { index ->
-                scope.launch {
-                    if (paged) pagerState.scrollToPage(index.coerceIn(0, count - 1))
-                    else listState.scrollToItem(index.coerceIn(0, count - 1))
-                }
-            },
+            onGoToPage = { index -> goToPage(index) },
             onDismiss = { showSearch = false }
         )
     }
@@ -716,6 +812,59 @@ private fun displayAspect(size: Pair<Float, Float>, rotation: Int): Float {
     val w = if (rotation % 2 == 0) size.first else size.second
     val h = if (rotation % 2 == 0) size.second else size.first
     return (w / h.coerceAtLeast(1f)).coerceAtLeast(0.05f)
+}
+
+/** One page with its image, annotation layer and the Read Aloud highlight. */
+@Composable
+@Suppress("LongParameterList")
+private fun PageSlot(
+    renderer: PdfRenderer,
+    index: Int,
+    pageSize: Pair<Float, Float>,
+    rotation: Int,
+    widthPx: Int,
+    contentScale: ContentScale,
+    annotateMode: Boolean,
+    tool: AnnotateTool,
+    activeStyle: AnnotationStyleValue,
+    editor: AnnotationEditorState,
+    textPage: PageText?,
+    readUnit: ReadUnit?,
+    onEditText: (Annotation) -> Unit,
+    onOpenNote: (Annotation) -> Unit,
+    onPlaceSignature: (NormPoint) -> Unit,
+    onMessage: (String) -> Unit
+) {
+    Box(Modifier.fillMaxSize()) {
+        PageImage(
+            renderer = renderer,
+            index = index,
+            widthPx = widthPx,
+            rotation = rotation,
+            contentScale = contentScale,
+            modifier = Modifier.fillMaxSize()
+        )
+        PageAnnotationLayer(
+            index = index,
+            pageSize = pageSize,
+            rotation = rotation,
+            annotateMode = annotateMode,
+            tool = tool,
+            activeStyle = activeStyle,
+            editor = editor,
+            textPage = textPage,
+            onEditText = onEditText,
+            onOpenNote = onOpenNote,
+            onPlaceSignature = onPlaceSignature,
+            onMessage = onMessage
+        )
+        ReadAloudHighlight(
+            unit = readUnit,
+            pageIndex = index,
+            rotation = rotation,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }
 
 /** Annotation overlay for one page, wired to the shared editor state. */

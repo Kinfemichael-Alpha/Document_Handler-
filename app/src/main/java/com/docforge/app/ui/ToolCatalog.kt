@@ -1,0 +1,64 @@
+package com.docforge.app.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Difference
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Merge
+import androidx.compose.material.icons.filled.Rotate90DegreesCw
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.ui.graphics.vector.ImageVector
+
+/**
+ * Everything the Tools grid and the Home quick actions can show.
+ *
+ * The key is what AppSettings stores (order and pins), so keys must stay stable. [route] is null
+ * for the two tools that need a file picker first; the Tools screen handles them directly.
+ */
+data class ToolEntry(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val route: String?
+)
+
+object ToolCatalog {
+
+    val tools: List<ToolEntry> = listOf(
+        ToolEntry("merge", "Merge PDFs", "Combine two or more files into one", Icons.Filled.Merge, null),
+        ToolEntry("split", "Split PDF", "Save each page as its own file", Icons.Filled.ContentCut, null),
+        ToolEntry("pages", "Page manager", "Rotate, reorder, duplicate, delete, insert and extract", Icons.Filled.Rotate90DegreesCw, Routes.PAGES),
+        ToolEntry("compress", "Compress PDF", "Shrink images with presets or a custom DPI", Icons.Filled.Compress, Routes.COMPRESS),
+        ToolEntry("watermark", "Watermark", "Text or image watermark with live preview", Icons.Filled.Image, Routes.WATERMARK),
+        ToolEntry("metadata", "Metadata editor", "View, edit or scrub document info", Icons.Filled.DriveFileRenameOutline, Routes.METADATA),
+        ToolEntry("encrypt", "Password protection", "Encrypt with a password or remove one", Icons.Filled.Lock, Routes.ENCRYPT),
+        ToolEntry("redact", "Redaction", "Remove hidden text and images for good", Icons.Filled.Block, Routes.REDACT),
+        ToolEntry("ocr", "OCR (searchable scans)", "Read scanned pages, correct text, save searchable PDF", Icons.AutoMirrored.Filled.TextSnippet, Routes.OCR),
+        ToolEntry("scan", "Scan", "Capture pages, fix corners, enhance, save one PDF", Icons.Filled.DocumentScanner, Routes.SCAN),
+        ToolEntry("convert", "Convert", "PDF to text, HTML, Markdown or images and back", Icons.Filled.SwapHoriz, Routes.CONVERT),
+        ToolEntry("compare", "Compare PDFs", "Text and visual diff between two files", Icons.Filled.Difference, Routes.COMPARE),
+        ToolEntry("batch", "Batch operations", "Apply one operation to many files at once", Icons.Filled.Layers, Routes.BATCH),
+        ToolEntry("templates", "Templates", "Blank, lined, grid, notes, invoice and more", Icons.Filled.Dashboard, Routes.TEMPLATES),
+        ToolEntry("read", "Read aloud", "Open a PDF and listen to it offline", Icons.AutoMirrored.Filled.MenuBook, null)
+    )
+
+    fun byKey(key: String): ToolEntry? = tools.firstOrNull { it.key == key }
+
+    /** Tools in the saved order; tools added by an update are appended at the end. */
+    fun ordered(order: List<String>): List<ToolEntry> {
+        if (order.isEmpty()) return tools
+        val known = order.mapNotNull { byKey(it) }.distinctBy { it.key }
+        val rest = tools.filter { tool -> known.none { it.key == tool.key } }
+        return known + rest
+    }
+}
