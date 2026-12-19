@@ -55,6 +55,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -84,9 +85,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.docforge.app.annotations.Annotation
 import com.docforge.app.annotations.AnnotationStore
 import com.docforge.app.annotations.AnnotationType
+import com.docforge.app.annotations.NormPoint
+import com.docforge.app.annotations.SignatureAnnotation
+import com.docforge.app.annotations.SignatureItem
 import com.docforge.app.annotations.PageText
 import com.docforge.app.data.AppSettings
 import com.docforge.app.data.DocumentInfo
@@ -177,6 +183,8 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     var recentColors by remember { mutableStateOf(settings.recentColors()) }
     var editingTextId by remember { mutableStateOf<String?>(null) }
     var previewNoteId by remember { mutableStateOf<String?>(null) }
+    var showSignaturePicker by remember { mutableStateOf(false) }
+    var pendingSignature by remember { mutableStateOf<SignatureItem?>(null) }
 
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { count })
@@ -191,6 +199,21 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
         if (newTool != AnnotateTool.SELECT) editor.select(null)
         val type = newTool.type
         if (type != null) activeStyle = AnnotationStyleValue.from(Annotation.defaultStyleFor(type))
+        // The signature tool opens the picker first; placement happens on the next page tap.
+        if (newTool == AnnotateTool.SIGNATURE) showSignaturePicker = true
+    }
+
+    /** Places the chosen signature centered on a tap point and returns to the select tool. */
+    fun placeSignature(pageIndex: Int, pageSize: Pair<Float, Float>, point: NormPoint) {
+        val item = pendingSignature ?: return
+        if (pageSize.first <= 0f || pageSize.second <= 0f) return
+        val pageAspect = pageSize.first / pageSize.second
+        val bounds = SignatureAnnotation.boundsAt(item, point, pageAspect)
+        val ink = Annotation.defaultStyleFor(AnnotationType.SIGNATURE).color
+        val annotation = SignatureAnnotation.create(item, pageIndex, bounds, ink)
+        editor.add(annotation)
+        pendingSignature = null
+        tool = AnnotateTool.SELECT
     }
 
     fun sharePdf() {
@@ -312,7 +335,10 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                     Text("${current + 1} / $count", style = MaterialTheme.typography.labelLarge)
                     IconButton(onClick = {
                         annotateMode = !annotateMode
-                        if (!annotateMode) editor.select(null)
+                        if (!annotateMode) {
+                            editor.select(null)
+                            pendingSignature = null
+                        }
                     }) {
                         Icon(
                             Icons.Filled.Edit,
@@ -461,6 +487,7 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                                 textPage = textLayout?.getOrNull(index),
                                 onEditText = { editingTextId = it.id },
                                 onOpenNote = { previewNoteId = it.id },
+                                onPlaceSignature = { pt -> placeSignature(index, size, pt) },
                                 onMessage = { msg -> notify(msg) }
                             )
                         }
@@ -496,11 +523,41 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                                 textPage = textLayout?.getOrNull(index),
                                 onEditText = { editingTextId = it.id },
                                 onOpenNote = { previewNoteId = it.id },
+                                onPlaceSignature = { pt -> placeSignature(index, size, pt) },
                                 onMessage = { msg -> notify(msg) }
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showSignaturePicker) {
+        Dialog(
+            onDismissRequest = {
+                showSignaturePicker = false
+                if (pendingSignature == null && tool == AnnotateTool.SIGNATURE) tool = AnnotateTool.SELECT
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                SignatureScreen(
+                    onBack = {
+                        showSignaturePicker = false
+                        if (tool == AnnotateTool.SIGNATURE) {
+                            pendingSignature = null
+                            tool = AnnotateTool.SELECT
+                        }
+                    },
+                    onPick = { item ->
+                        pendingSignature = item
+                        showSignaturePicker = false
+                        tool = AnnotateTool.SIGNATURE
+                        editor.select(null)
+                        notify("Tap the page to place your signature.")
+                    }
+                )
             }
         }
     }
@@ -644,6 +701,7 @@ private fun PageAnnotationLayer(
     textPage: PageText?,
     onEditText: (Annotation) -> Unit,
     onOpenNote: (Annotation) -> Unit,
+    onPlaceSignature: (NormPoint) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val pageAnnotations = editor.items.filter { it.pageIndex == index }
@@ -661,6 +719,7 @@ private fun PageAnnotationLayer(
         textPage = textPage,
         onEditText = onEditText,
         onOpenNote = onOpenNote,
+        onPlaceSignature = onPlaceSignature,
         onMessage = onMessage,
         modifier = Modifier.fillMaxSize()
     )

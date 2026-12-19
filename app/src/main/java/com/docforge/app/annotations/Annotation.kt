@@ -19,7 +19,9 @@ enum class AnnotationType(val key: String, val displayName: String) {
     RECTANGLE("rectangle", "Rectangle"),
     ELLIPSE("ellipse", "Ellipse"),
     LINE("line", "Line"),
-    ARROW("arrow", "Arrow");
+    ARROW("arrow", "Arrow"),
+    SIGNATURE("signature", "Signature"),
+    REDACTION("redaction", "Redaction");
 
     companion object {
         fun fromKey(key: String?): AnnotationType? = entries.firstOrNull { it.key == key }
@@ -149,6 +151,7 @@ data class AnnotationStyle(
  *  - "quads":     array of {x, y, w, h} line rectangles (text-hugging annotations)
  *  - "points":    array of {x, y} normalized points (freehand, line, arrow)
  *  - "rotation":  rotation in degrees around the bounds center
+ *  - "strokes":   array of point arrays (drawn signatures, coordinates relative to the bounds)
  */
 data class Annotation(
     val id: String = UUID.randomUUID().toString(),
@@ -172,6 +175,25 @@ data class Annotation(
     }
 
     fun rotation(): Float = metadata.optDouble(META_ROTATION, 0.0).toFloat()
+
+    /** Multi-stroke paths of a drawn signature, relative to [bounds] (0..1 inside the box). */
+    fun strokes(): List<List<NormPoint>> {
+        val arr = metadata.optJSONArray(META_STROKES) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val stroke = arr.optJSONArray(i) ?: return@mapNotNull null
+            (0 until stroke.length()).mapNotNull { j -> stroke.optJSONObject(j)?.let { NormPoint.fromJson(it) } }
+        }.filter { it.size >= 2 }
+    }
+
+    fun withStrokes(newStrokes: List<List<NormPoint>>): Annotation {
+        val meta = metadataCopy()
+        meta.put(META_STROKES, JSONArray().apply {
+            newStrokes.forEach { stroke ->
+                put(JSONArray().apply { stroke.forEach { put(it.toJson()) } })
+            }
+        })
+        return copy(metadata = meta)
+    }
 
     fun withQuads(newQuads: List<Quad>): Annotation {
         val meta = metadataCopy()
@@ -213,6 +235,7 @@ data class Annotation(
         const val META_QUADS = "quads"
         const val META_POINTS = "points"
         const val META_ROTATION = "rotation"
+        const val META_STROKES = "strokes"
 
         fun defaultStyleFor(type: AnnotationType): AnnotationStyle = when (type) {
             AnnotationType.HIGHLIGHT -> AnnotationStyle(color = "#FFFF00", opacity = 0.4f)
@@ -222,6 +245,11 @@ data class Annotation(
             AnnotationType.TEXT_BOX -> AnnotationStyle(color = "#212121", opacity = 1f, fontSize = 14f)
             AnnotationType.RECTANGLE, AnnotationType.ELLIPSE, AnnotationType.LINE, AnnotationType.ARROW ->
                 AnnotationStyle(color = "#1E88E5", opacity = 1f, strokeWidth = 2f, fillColor = null)
+            AnnotationType.SIGNATURE -> AnnotationStyle(
+                color = "#1A237E", opacity = 1f, strokeWidth = 3f,
+                fontFamily = FontCatalog.GREAT_VIBES, fontSize = 36f
+            )
+            AnnotationType.REDACTION -> AnnotationStyle(color = "#000000", opacity = 1f, strokeWidth = 1f)
         }
 
         fun fromJson(o: JSONObject?): Annotation? {

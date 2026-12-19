@@ -115,6 +115,8 @@ object AnnotationFlattener {
             AnnotationType.RECTANGLE -> drawRectangle(cs, geo, annotation)
             AnnotationType.ELLIPSE -> drawEllipse(cs, geo, annotation)
             AnnotationType.LINE, AnnotationType.ARROW -> drawLineOrArrow(cs, geo, annotation)
+            AnnotationType.SIGNATURE -> drawSignature(context, doc, cs, geo, annotation, fonts)
+            AnnotationType.REDACTION -> drawRedaction(cs, geo, annotation)
         }
         cs.restoreGraphicsState()
     }
@@ -143,6 +145,70 @@ object AnnotationFlattener {
         val shaded = Color.rgb((Color.red(fill) * 0.85f).toInt(), (Color.green(fill) * 0.85f).toInt(), (Color.blue(fill) * 0.85f).toInt())
         cs.setFill(shaded)
         cs.fill()
+    }
+
+    /** Solid black box for a redaction annotation (the viewer shows the same while editing). */
+    private fun drawRedaction(cs: PDPageContentStream, geo: Geometry, a: Annotation) {
+        val b = a.bounds
+        val r = geo.rect(b.x, b.y, b.x + b.w, b.y + b.h)
+        cs.setFill(Color.BLACK)
+        cs.addRect(r[0], r[1], r[2], r[3])
+        cs.fill()
+    }
+
+    /**
+     * Signature annotations: drawn signatures use their stored strokes (scaled into the bounds),
+     * typed signatures use the bundled script font sized to fit the bounds.
+     */
+    private fun drawSignature(
+        context: Context,
+        doc: PDDocument,
+        cs: PDPageContentStream,
+        geo: Geometry,
+        a: Annotation,
+        fonts: MutableMap<String, PDType0Font>
+    ) {
+        val b = a.bounds
+        val r = geo.rect(b.x, b.y, b.x + b.w, b.y + b.h)
+        val left = r[0]
+        val bottom = r[1]
+        val width = r[2]
+        val height = r[3]
+        val strokes = a.strokes()
+        val colorHex = a.style.color
+        if (strokes.isNotEmpty()) {
+            cs.setStroke(color(colorHex))
+            cs.setLineWidth(a.style.strokeWidth.coerceAtLeast(0.5f))
+            cs.setLineCapStyle(1)
+            cs.setLineJoinStyle(1)
+            strokes.forEach { stroke ->
+                if (stroke.size < 2) return@forEach
+                val first = geo.point(b.x + stroke[0].x * b.w, b.y + stroke[0].y * b.h)
+                cs.moveTo(first.first, first.second)
+                for (i in 1 until stroke.size) {
+                    val p = geo.point(b.x + stroke[i].x * b.w, b.y + stroke[i].y * b.h)
+                    cs.lineTo(p.first, p.second)
+                }
+                cs.stroke()
+            }
+            return
+        }
+        val text = a.content.trim()
+        if (text.isEmpty()) return
+        val family = if (a.style.fontFamily == FontCatalog.DEFAULT) FontCatalog.GREAT_VIBES else a.style.fontFamily
+        val font = fontFor(context, doc, fonts, family, false, false)
+        val clean = sanitize(text, font)
+        if (clean.isBlank()) return
+        val widthAtOne = runCatching { font.getStringWidth(clean) / 1000f }.getOrDefault(1f).coerceAtLeast(0.01f)
+        // Fit the text inside the bounds: never wider than the box, never taller than ~85%.
+        val sizeByWidth = width * 0.97f / widthAtOne
+        val size = minOf(sizeByWidth, height * 0.85f).coerceAtLeast(4f)
+        cs.setFill(color(colorHex))
+        cs.beginText()
+        cs.setFont(font, size)
+        cs.newLineAtOffset(left, bottom + height * 0.18f)
+        cs.showText(clean)
+        cs.endText()
     }
 
     private fun drawFreehand(cs: PDPageContentStream, geo: Geometry, a: Annotation) {

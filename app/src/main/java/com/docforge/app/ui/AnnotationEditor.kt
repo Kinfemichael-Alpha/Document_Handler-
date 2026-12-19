@@ -22,11 +22,17 @@ enum class AnnotateTool(val label: String, val type: AnnotationType?) {
     RECTANGLE("Rectangle", AnnotationType.RECTANGLE),
     ELLIPSE("Ellipse", AnnotationType.ELLIPSE),
     LINE("Line", AnnotationType.LINE),
-    ARROW("Arrow", AnnotationType.ARROW);
+    ARROW("Arrow", AnnotationType.ARROW),
+    SIGNATURE("Signature", AnnotationType.SIGNATURE),
+    REDACTION("Redaction", AnnotationType.REDACTION);
 
     val isTextHugging: Boolean get() = type == AnnotationType.HIGHLIGHT || type == AnnotationType.UNDERLINE || type == AnnotationType.STRIKETHROUGH
     val isShape: Boolean get() = type == AnnotationType.RECTANGLE || type == AnnotationType.ELLIPSE || type == AnnotationType.LINE || type == AnnotationType.ARROW
+    val isRedaction: Boolean get() = type == AnnotationType.REDACTION
+    val isSignature: Boolean get() = type == AnnotationType.SIGNATURE
     val createsAnnotation: Boolean get() = type != null
+    /** Tools that use the color/width option bar (signature comes from the library, redaction is always black). */
+    val hasStyleOptions: Boolean get() = type != null && !isSignature && !isRedaction
 }
 
 /**

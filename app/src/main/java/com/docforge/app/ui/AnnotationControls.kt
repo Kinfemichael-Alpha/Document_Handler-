@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -90,6 +92,8 @@ fun toolIcon(tool: AnnotateTool): ImageVector = when (tool) {
     AnnotateTool.ELLIPSE -> Icons.Filled.RadioButtonUnchecked
     AnnotateTool.LINE -> Icons.Filled.HorizontalRule
     AnnotateTool.ARROW -> Icons.Filled.NorthEast
+    AnnotateTool.SIGNATURE -> Icons.Filled.Draw
+    AnnotateTool.REDACTION -> Icons.Filled.Block
 }
 
 fun typeIcon(type: AnnotationType): ImageVector = when (type) {
@@ -103,6 +107,8 @@ fun typeIcon(type: AnnotationType): ImageVector = when (type) {
     AnnotationType.ELLIPSE -> Icons.Filled.RadioButtonUnchecked
     AnnotationType.LINE -> Icons.Filled.HorizontalRule
     AnnotationType.ARROW -> Icons.Filled.NorthEast
+    AnnotationType.SIGNATURE -> Icons.Filled.Draw
+    AnnotationType.REDACTION -> Icons.Filled.Block
 }
 
 /** Compact bottom toolbar shown in annotate mode: icon buttons only. */
@@ -165,7 +171,7 @@ fun ToolOptionsBar(
     onOpenMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!tool.createsAnnotation) return
+    if (!tool.hasStyleOptions) return
     val showWidth = tool == AnnotateTool.FREEHAND || tool.isShape ||
         tool == AnnotateTool.UNDERLINE || tool == AnnotateTool.STRIKETHROUGH
     Surface(modifier = modifier.fillMaxWidth(), tonalElevation = 1.dp) {
@@ -241,8 +247,10 @@ fun SelectionBar(
             IconButton(onClick = onDuplicate) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = "Duplicate")
             }
-            IconButton(onClick = onStyle) {
-                Icon(Icons.Filled.Palette, contentDescription = "Style")
+            if (annotation.type != AnnotationType.SIGNATURE && annotation.type != AnnotationType.REDACTION) {
+                IconButton(onClick = onStyle) {
+                    Icon(Icons.Filled.Palette, contentDescription = "Style")
+                }
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Filled.Delete, contentDescription = "Delete")

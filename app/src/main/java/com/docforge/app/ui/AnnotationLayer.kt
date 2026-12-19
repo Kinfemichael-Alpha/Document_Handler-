@@ -126,6 +126,7 @@ fun AnnotationLayer(
     textPage: PageText?,
     onEditText: (Annotation) -> Unit,
     onOpenNote: (Annotation) -> Unit,
+    onPlaceSignature: (NormPoint) -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -145,6 +146,7 @@ fun AnnotationLayer(
     val activeStyleS = rememberUpdatedState(activeStyle)
     val editTextS = rememberUpdatedState(onEditText)
     val openNoteS = rememberUpdatedState(onOpenNote)
+    val placeSignatureS = rememberUpdatedState(onPlaceSignature)
     val messageS = rememberUpdatedState(onMessage)
 
     val selectionColor = androidx.compose.material3.MaterialTheme.colorScheme.primary
@@ -208,7 +210,7 @@ fun AnnotationLayer(
                         }
                     } else if (toolNow == AnnotateTool.FREEHAND) {
                         penPoints = mutableListOf(NormPoint(start.x, start.y))
-                    } else if (toolNow.isTextHugging || toolNow.isShape) {
+                    } else if (toolNow.isTextHugging || toolNow.isShape || toolNow.isRedaction) {
                         shapeStart = start
                     }
 
@@ -325,6 +327,15 @@ fun AnnotationLayer(
                                         }
                                         draft = a
                                     }
+                                    toolNow.isRedaction -> {
+                                        val bounds = Bounds.fromCorners(shapeStart.x, shapeStart.y, cur.x, cur.y)
+                                        draft = Annotation(
+                                            type = AnnotationType.REDACTION,
+                                            pageIndex = pageIdx,
+                                            bounds = bounds,
+                                            style = Annotation.defaultStyleFor(AnnotationType.REDACTION)
+                                        )
+                                    }
                                     else -> Unit
                                 }
                             }
@@ -380,7 +391,7 @@ fun AnnotationLayer(
                                 }
                             }
                         }
-                        toolNow.isShape -> {
+                        toolNow.isShape || toolNow.isRedaction -> {
                             val d = draft
                             draft = null
                             if (d != null && moved) {
@@ -390,8 +401,14 @@ fun AnnotationLayer(
                                 } else {
                                     d.bounds.w > 0.008f && d.bounds.h > 0.008f
                                 }
-                                if (bigEnough) ed.add(d)
+                                if (bigEnough) {
+                                    ed.add(d)
+                                    if (toolNow.isRedaction) messageS.value("Redaction box added. Apply redactions from Tools to remove the content.")
+                                }
                             }
+                        }
+                        toolNow == AnnotateTool.SIGNATURE -> {
+                            if (!moved) placeSignatureS.value(NormPoint(start.x, start.y))
                         }
                         toolNow == AnnotateTool.STICKY_NOTE -> {
                             if (!moved) {
@@ -731,6 +748,60 @@ private fun DrawScope.drawAnnotation(
                     val y2 = end.y - head * kotlin.math.sin(angle + spread).toFloat()
                     drawLine(color = color, start = Offset(x1, y1), end = end, strokeWidth = stroke, cap = StrokeCap.Round)
                     drawLine(color = color, start = Offset(x2, y2), end = end, strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+            }
+            AnnotationType.REDACTION -> {
+                val b = a.bounds
+                drawRect(
+                    color = hexToColor(style.color),
+                    topLeft = Offset(b.x * pw, b.y * ph),
+                    size = Size(b.w * pw, b.h * ph)
+                )
+            }
+            AnnotationType.SIGNATURE -> {
+                val b = a.bounds
+                val strokes = a.strokes()
+                if (strokes.isNotEmpty()) {
+                    strokes.forEach { line ->
+                        if (line.size < 2) return@forEach
+                        val path = Path().apply {
+                            val first = line[0]
+                            moveTo((b.x + first.x * b.w) * pw, (b.y + first.y * b.h) * ph)
+                            var prev = Offset((b.x + first.x * b.w) * pw, (b.y + first.y * b.h) * ph)
+                            for (i in 1 until line.size) {
+                                val p = line[i]
+                                val cur = Offset((b.x + p.x * b.w) * pw, (b.y + p.y * b.h) * ph)
+                                val mid = Offset((prev.x + cur.x) / 2f, (prev.y + cur.y) / 2f)
+                                quadraticTo(prev.x, prev.y, mid.x, mid.y)
+                                prev = cur
+                            }
+                            lineTo(prev.x, prev.y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = color,
+                            style = Stroke(width = stroke.coerceAtMost(20f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                } else if (a.content.isNotBlank()) {
+                    val family = fonts[style.fontFamily] ?: fonts[FontCatalog.GREAT_VIBES] ?: FontFamily.Default
+                    val targetW = (b.w * pw).roundToInt().coerceAtLeast(8)
+                    val targetH = (b.h * ph).coerceAtLeast(8f)
+                    fun layoutAt(px: Float) = measurer.measure(
+                        text = AnnotatedString(a.content),
+                        style = TextStyle(
+                            color = color,
+                            fontSize = px.toSp(),
+                            fontFamily = family
+                        ),
+                        constraints = Constraints(maxWidth = Int.MAX_VALUE)
+                    )
+                    var layout = layoutAt(targetH * 0.9f)
+                    if (layout.size.width > targetW) {
+                        layout = layoutAt((targetH * 0.9f) * targetW / layout.size.width.toFloat())
+                    }
+                    val top = b.y * ph + ((b.h * ph) - layout.size.height) / 2f
+                    drawText(layout, topLeft = Offset(b.x * pw, top))
                 }
             }
         }

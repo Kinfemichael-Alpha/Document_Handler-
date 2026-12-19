@@ -15,8 +15,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Merge
+import androidx.compose.material.icons.filled.Rotate90DegreesCw
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -34,7 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun ToolsScreen(vm: DocumentViewModel) {
+fun ToolsScreen(vm: DocumentViewModel, onOpenTool: (String) -> Unit = {}) {
     val status by vm.status.collectAsState()
     var pendingMerge by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var pendingSplit by remember { mutableStateOf<Uri?>(null) }
@@ -89,6 +96,42 @@ fun ToolsScreen(vm: DocumentViewModel) {
             title = "Split PDF",
             subtitle = "Save each page as its own file in a folder you choose"
         ) { pickSplit.launch(arrayOf("application/pdf")) }
+
+        ToolCard(
+            icon = Icons.Filled.Rotate90DegreesCw,
+            title = "Page manager",
+            subtitle = "Rotate, reorder, duplicate, delete, insert blank pages and extract"
+        ) { onOpenTool(Routes.PAGES) }
+
+        ToolCard(
+            icon = Icons.Filled.Compress,
+            title = "Compress PDF",
+            subtitle = "Shrink images with quality presets or a custom DPI and quality"
+        ) { onOpenTool(Routes.COMPRESS) }
+
+        ToolCard(
+            icon = Icons.Filled.Image,
+            title = "Watermark",
+            subtitle = "Add a text or image watermark with live preview"
+        ) { onOpenTool(Routes.WATERMARK) }
+
+        ToolCard(
+            icon = Icons.Filled.DriveFileRenameOutline,
+            title = "Metadata editor",
+            subtitle = "View and edit document info, or scrub all metadata"
+        ) { onOpenTool(Routes.METADATA) }
+
+        ToolCard(
+            icon = Icons.Filled.Lock,
+            title = "Password protection",
+            subtitle = "Encrypt with a password or remove an existing password"
+        ) { onOpenTool(Routes.ENCRYPT) }
+
+        ToolCard(
+            icon = Icons.Filled.Block,
+            title = "Redaction",
+            subtitle = "Remove hidden text and images under redaction boxes for good"
+        ) { onOpenTool(Routes.REDACT) }
 
         if (status.isNotEmpty()) {
             Spacer(Modifier.size(4.dp))

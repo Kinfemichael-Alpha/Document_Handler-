@@ -97,3 +97,93 @@ the bounds centre. The result is written to a cache temp file and copied to the 
 - Clear recents action in Home overflow menu
 - Appearance setting: System / Light / Dark
 - Annotate mode toggle, compact icon-only toolbar, preset + recent color grid, 1–20 pt width slider
+
+---
+
+# DocForge v2c + v3 — Document Modification & Security
+
+## Project structure (new and changed files)
+
+New (v2c):
+- `app/src/main/java/com/docforge/app/pdf/PdfIo.kt` — shared open/save/copy plumbing + `formatBytes`
+- `app/src/main/java/com/docforge/app/pdf/PageTools.kt` — page edits on a working PDDocument (rotate, delete, duplicate, move, reverse, insert blank, extract)
+- `app/src/main/java/com/docforge/app/ui/PageManagerScreen.kt` — reorderable page grid, multi-select, drag reorder, bottom action bar
+- `app/src/main/java/com/docforge/app/pdf/CompressionTools.kt` — image stream re-encoding, downscale, unused image removal
+- `app/src/main/java/com/docforge/app/ui/CompressScreen.kt` — presets + custom DPI/quality sliders, before/after size
+- `app/src/main/java/com/docforge/app/pdf/WatermarkTools.kt` — text/image watermark drawing with /Rotate and crop box handling, page range parser
+- `app/src/main/java/com/docforge/app/ui/WatermarkScreen.kt` — text/image watermark form with live preview of the first affected page
+- `app/src/main/java/com/docforge/app/pdf/MetadataTools.kt` — read / write / scrub document information + XMP
+- `app/src/main/java/com/docforge/app/ui/MetadataScreen.kt` — metadata editor with read-only fields and scrub action
+
+New (v3):
+- `app/src/main/java/com/docforge/app/annotations/SignatureAnnotation.kt` — signature model, normalization, annotation factory, app-private `SignatureStore` (`files/signatures.json`)
+- `app/src/main/java/com/docforge/app/ui/SignatureScreen.kt` — signature library, draw canvas, typed script preview/creator, picker
+- `app/src/main/assets/fonts/GreatVibes-Regular.ttf` — OFL script font for typed signatures (latin subset)
+- `app/src/main/java/com/docforge/app/pdf/EncryptionTools.kt` — password strength, encrypt (standard security handler), decrypt
+- `app/src/main/java/com/docforge/app/ui/EncryptionScreen.kt` — encrypt/remove password UI with permission presets and AES level
+- `app/src/main/java/com/docforge/app/pdf/RedactionTools.kt` — structural redaction: content stream rewrite, form recursion, verification
+- `app/src/main/java/com/docforge/app/ui/RedactionScreen.kt` — redaction summary, preview, apply + verify flow
+
+Changed:
+- `app/src/main/java/com/docforge/app/annotations/Annotation.kt` — new types `SIGNATURE`, `REDACTION`; metadata key `strokes`; helpers
+- `app/src/main/java/com/docforge/app/annotations/AnnotationFlattener.kt` — flattens signatures (strokes or script text) and redaction boxes (solid black)
+- `app/src/main/java/com/docforge/app/annotations/FontCatalog.kt` — `Great Vibes` family mapped to the single regular asset
+- `app/src/main/java/com/docforge/app/ui/AnnotationEditor.kt` — `SIGNATURE`, `REDACTION` tools with style-option flags
+- `app/src/main/java/com/docforge/app/ui/AnnotationLayer.kt` — signature placement tap, redaction drag box, drawing for both types
+- `app/src/main/java/com/docforge/app/ui/AnnotationControls.kt` — icons for the new tools/types; no style button for signature/redaction
+- `app/src/main/java/com/docforge/app/ui/PdfViewerScreen.kt` — signature picker dialog + placement callback
+- `app/src/main/java/com/docforge/app/ui/ToolsScreen.kt` — cards for Page manager, Compress, Watermark, Metadata, Password protection, Redaction
+- `app/src/main/java/com/docforge/app/ui/DocForgeNav.kt` — routes for the six new tool screens
+- `app/build.gradle.kts` — versionCode 3, versionName 3.0.0
+- `README.md` — this section
+
+Deleted: none.
+
+## Implementation notes
+
+### True redaction (content-stream parsing + verification)
+`RedactionTools.apply()` groups redaction annotations by page and converts each normalized display box into an
+axis-aligned PDF user-space rect using the page crop box and `/Rotate`. The page content stream is tokenized with
+`PDFStreamParser`. A small text-state machine tracks CTM, font, size, character/word spacing, horizontal scaling,
+leading, rise, text matrix and line matrix (same formulas as PdfBox's engine: `cm`, `q/Q`, `Tf`, `Tc`, `Tw`, `Tz`,
+`TL`, `Ts`, `Tm`, `Td`, `TD`, `T*`, `BT`, `ET`). For every text-showing operator (`Tj`, `TJ`, `'`, `"`) each glyph's
+box in user space is computed from its text rendering matrix (baseline, advance, ascent, descent). Covered glyphs
+are removed; their pen advance is preserved with an equivalent number inside a rewritten `TJ` array, so the remaining
+text stays in place. Uncovered glyphs keep their original bytes (hex strings are written back). Images drawn with
+`Do`: the image's unit square is mapped through the CTM; if it intersects a box the `Do` is dropped. Form XObjects
+that intersect a box are processed recursively: the box is mapped into the form's coordinate space with the inverse
+of the form placement matrix, the form stream is rewritten with the same engine and written back compressed. After
+rewriting, a solid black rectangle is appended over every box. A verification pass reloads the saved temp file,
+re-extracts glyph positions with `PDFTextStripper`, and fails (no output is written, the error is shown) if any glyph
+centre inside a redaction box is still extractable. Inline images (`BI ... ID ... EI`) abort with a clear error; vector
+artwork under a box is covered, not removed; link annotation appearances are not rewritten. The black box is drawn
+in display space through `WatermarkTools.displayToPdf()` so it lands correctly on rotated pages.
+
+### Encryption (how PdfBox handles permission sets)
+`EncryptionTools.encrypt()` builds an `AccessPermission` for the selected preset (None clears every flag; Print only
+sets print/faithful; Print + Copy adds content extraction and accessibility; Full sets modify, annotate, forms and
+assemble as well), then creates `StandardProtectionPolicy(ownerPassword, userPassword, access)`. A random 32-character
+owner password is generated per file and never stored, so the permission set cannot be bypassed with the user
+password. `encryptionKeyLength` is 128 or 256; `preferAES` is set so 128-bit uses AES-128 and 256-bit uses AES-256.
+`doc.protect(policy)` installs the standard security handler before `save()`. Removal loads the file with
+`PDDocument.load(stream, password, ...)`; a wrong password throws `InvalidPasswordException` and is shown as
+"Wrong password". `setAllSecurityToBeRemoved(true)` strips the handler on save.
+
+### Compression (how image re-encoding preserves visual quality)
+For each page, XObject names drawn by the content stream (`Do` operands) are collected. Image XObjects are decoded to
+a Bitmap once (shared images are de-duplicated by identity), downscaled with filtering only when wider than the
+page-width-based DPI target (`page width in inches × DPI`), and re-encoded: JPEG at the chosen quality for opaque
+images, PNG for images with an alpha channel so transparency is kept. The new stream is only substituted when it is
+smaller than the original or when downscaling happened, so high-quality presets never inflate an already optimised
+image. Images never drawn by the page are removed from non-shared page resources. Text, fonts and vector graphics are
+not touched, so text stays sharp at every preset.
+
+## Changelog — v2c + v3
+- Page manager: thumbnail grid with drag reorder, long-press multi-select, delete, rotate CW/CCW, duplicate, insert blank page (match neighbours / A4 / US Letter), extract selected pages, reverse order, page number badges, save via CreateDocument
+- Compress PDF: High quality / Balanced / Small size presets plus custom DPI (72–300) and JPEG quality (30–100) sliders, before/after size report
+- Watermark: text (font, size, color, opacity, rotation, Center/Tiled/Corner, page range) and image (pick PNG/JPEG, width, opacity, position, page range) with live preview of the first affected page
+- Metadata editor: view Title, Author, Subject, Keywords, Creator, Producer, Created and Modified dates; edit the four editable fields; Scrub metadata clears all fields and XMP
+- Signatures: draw on canvas or type in bundled Great Vibes script font; reusable app-private signature library; placed from the annotate toolbar with move/resize/rotate handles; flattened like other annotations
+- Encryption: password with strength hint, permission presets (None / Print only / Print + Copy / Full), 128-bit AES or 256-bit AES, remove password with the correct password
+- True redaction: redaction annotation type (solid black box in the viewer), structural content-stream text removal, intersecting image removal, recursive form XObject redaction, verification pass before saving
+- Tools tab: new cards for all six tools; viewer annotate toolbar: Signature and Redaction tools
