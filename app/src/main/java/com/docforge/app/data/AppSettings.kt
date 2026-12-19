@@ -51,6 +51,20 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_SPEECH_VOICE, "") ?: ""
         set(value) = prefs.edit().putString(KEY_SPEECH_VOICE, value).apply()
 
+    // Biometric lock settings (v7).
+    var biometricEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, value).apply()
+
+    /** Timeout in minutes before the app locks again (0 = immediate). */
+    var biometricTimeoutMinutes: Int
+        get() = prefs.getInt(KEY_BIOMETRIC_TIMEOUT, 0)
+        set(value) = prefs.edit().putInt(KEY_BIOMETRIC_TIMEOUT, value).apply()
+
+    var lastUnlockTimeMs: Long
+        get() = prefs.getLong(KEY_LAST_UNLOCK, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_UNLOCK, value).apply()
+
     // v6 accessibility settings
     var highContrast: Boolean
         get() = prefs.getBoolean(KEY_HIGH_CONTRAST, false)
@@ -121,6 +135,10 @@ class AppSettings(context: Context) {
         const val KEY_DYSLEXIA = "dyslexia_font"
         const val KEY_TEXT_SCALE = "text_scale"
         const val KEY_COLOR_BLIND = "color_blind"
+        const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        const val KEY_BIOMETRIC_TIMEOUT = "biometric_timeout"
+        const val KEY_LAST_UNLOCK = "last_unlock"
+
         const val MAX_RECENT_COLORS = 8
         const val MAX_PINNED = 3
     }

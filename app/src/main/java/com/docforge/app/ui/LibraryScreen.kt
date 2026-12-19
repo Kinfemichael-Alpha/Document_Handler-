@@ -23,6 +23,8 @@ fun LibraryScreen(onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(listOf<IndexedDoc>()) }
     var filter by remember { mutableStateOf("all") }
+    var indexing by remember { mutableStateOf(false) }
+    var indexedCount by remember { mutableStateOf(0) }
 
     LaunchedEffect(filter, query) {
         scope.launch {
@@ -41,6 +43,25 @@ fun LibraryScreen(onBack: () -> Unit) {
         })
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    scope.launch {
+                        indexing = true
+                        val store = com.docforge.app.data.RecentStore(context)
+                        val recents = store.load()
+                        var n = 0
+                        for (r in recents) {
+                            val uri = android.net.Uri.parse(r.uri)
+                            val d = com.docforge.app.data.DocumentIndexer.index(context, uri, r.name)
+                            if (d != null) n++
+                        }
+                        indexedCount = n
+                        indexing = false
+                        results = dao.all()
+                    }
+                }, enabled = !indexing) { Text(if (indexing) "Indexing…" else "Scan library") }
+                if (indexedCount > 0) Text("Indexed $indexedCount documents", style = MaterialTheme.typography.bodySmall)
+            }
             OutlinedTextField(query, { query = it }, label = { Text("Search documents") }, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("all", "favorites", "trash").forEach { f ->

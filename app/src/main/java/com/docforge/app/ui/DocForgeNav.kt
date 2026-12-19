@@ -51,6 +51,9 @@ object Routes {
     const val ACCESSIBILITY = "accessibility"
     const val AUTOMATION = "automation"
     const val BARCODE = "barcode"
+    const val DUPLICATES = "duplicates"
+    const val INSIGHTS = "insights"
+    const val HELP = "help"
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
 
@@ -116,7 +119,8 @@ fun DocForgeNav(
                     onThemeChange = onThemeChange,
                     onOpen = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) },
                     onOpenTool = { target -> nav.navigate(target) },
-                    onCustomize = { nav.navigate(Routes.CUSTOMIZE) }
+                    onCustomize = { nav.navigate(Routes.CUSTOMIZE) },
+                    onHelp = { nav.navigate(Routes.HELP) }
                 )
             }
             composable(Routes.TOOLS) {
@@ -156,6 +160,8 @@ fun DocForgeNav(
             composable(Routes.ACCESSIBILITY) { AccessibilityScreen { nav.popBackStack() } }
             composable(Routes.AUTOMATION) { AutomationScreen { nav.popBackStack() } }
             composable(Routes.BARCODE) { BarcodeScreen { nav.popBackStack() } }
+            composable(Routes.DUPLICATES) { DuplicatesScreen { nav.popBackStack() } }
+            composable(Routes.HELP) { HelpScreen { nav.popBackStack() } }
             composable(
                 Routes.VIEWER,
                 arguments = listOf(

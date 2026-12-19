@@ -10,5 +10,13 @@ class DocForgeApp : Application() {
         PDFBoxResourceLoader.init(applicationContext)
         // Log unexpected crashes before the system handler runs (see AppErrors).
         AppErrors.installCrashGuard()
+        registerComponentCallbacks(object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                // Drop caches under memory pressure.
+                System.gc()
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+            override fun onLowMemory() { System.gc() }
+        })
     }
 }

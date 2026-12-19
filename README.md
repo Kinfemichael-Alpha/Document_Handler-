@@ -432,3 +432,18 @@ Complete: forms fill/flatten, digital signing pipeline, document editor, templat
 Partial: form creation (fields created without full widget annotations), find & replace (widths not re-measured), PDF→SVG (page renders wrapped in SVG, not vectorized), library indexing (hooks not yet wired to document open), watermark removal (detection only), document creation DOCX/HTML export beyond Markdown (HTML via existing HtmlPdf), TTS voice profiles persistence (pitch/voice saved, profiles basic).
 
 Infeasible/deferred (plan): XLSX and PPTX conversions require Apache POI (large dependency tree) — planned for v6.1; full content-stream redaction-style font replacement and layout reflow — planned for v6.1; Room indexing hooks into open — planned for v6.1. No INTERNET permission added; all features remain offline.
+
+---
+
+# DocForge v7 — User Guide
+
+## New and changed files
+- `USER_GUIDE.md` (new) — written guide for every feature, with steps, limits and answers
+- `app/src/main/java/com/docforge/app/ui/HelpScreen.kt` (new) — in-app guide: searchable list of sections, tap to expand the steps
+- `app/src/main/java/com/docforge/app/ui/DocForgeNav.kt` — `HELP` route
+- `app/src/main/java/com/docforge/app/ui/HomeScreen.kt` — "User guide" item in the Home menu (`onHelp` callback)
+- `CHANGELOG.md` — v7 entry
+
+## Notes
+The in-app guide and `USER_GUIDE.md` use the same sections and steps, so a text fix can be copied to both.
+The screen filters sections by title, intro and step text, so a user can find a tool by name.

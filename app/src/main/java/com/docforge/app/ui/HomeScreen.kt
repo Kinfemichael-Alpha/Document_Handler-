@@ -80,7 +80,8 @@ fun HomeScreen(
     onThemeChange: (ThemeMode) -> Unit,
     onOpen: (Uri, String) -> Unit,
     onOpenTool: (String) -> Unit,
-    onCustomize: () -> Unit
+    onCustomize: () -> Unit,
+    onHelp: () -> Unit
 ) {
     val context = LocalContext.current
     val recents by vm.recents.collectAsState()
@@ -144,6 +145,10 @@ fun HomeScreen(
                             DropdownMenuItem(
                                 text = { Text("Appearance") },
                                 onClick = { showMenu = false; showAppearance = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("User guide") },
+                                onClick = { showMenu = false; onHelp() }
                             )
                         }
                     }

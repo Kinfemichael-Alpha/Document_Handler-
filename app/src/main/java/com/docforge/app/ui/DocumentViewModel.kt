@@ -28,6 +28,10 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
             val name = repo.displayName(uri)
             store.add(uri, name)
             _recents.value = store.load()
+            // Index the document in the background (incremental).
+            launch {
+                com.docforge.app.data.DocumentIndexer.index(getApplication(), uri, name)
+            }
             onReady(name)
         }
     }

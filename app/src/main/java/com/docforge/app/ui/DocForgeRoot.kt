@@ -50,6 +50,7 @@ fun DocForgeRoot(vm: DocumentViewModel = viewModel(), incomingUri: Uri? = null) 
     }
 
     MaterialTheme(colorScheme = colors) {
+        BiometricGate(settings = settings) {
         Box(Modifier.fillMaxSize()) {
             DocForgeNav(
                 vm = vm,
@@ -64,6 +65,7 @@ fun DocForgeRoot(vm: DocumentViewModel = viewModel(), incomingUri: Uri? = null) 
                 hostState = snackbar,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
             )
+        }
         }
     }
 }

@@ -75,7 +75,20 @@ object TextReplaceTools {
                 }
                 val inner = buf.substring(1, buf.length - 1)
                 val replaced = inner.replace(query, replacement)
-                sb.append('(').append(replaced).append(')')
+                // Preserve approximate width: scale down horizontally if replacement is longer.
+                val out = if (replaced != inner && replacement.length > query.length) {
+                    val origW = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(query)
+                    val newW = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(replacement)
+                    if (newW > origW && origW > 0) {
+                        val ratio = (origW.toDouble() / newW.toDouble() * 100.0).coerceIn(50.0, 100.0)
+                        "$ratio Tz ($replaced) 100 Tz"
+                    } else {
+                        "($replaced)"
+                    }
+                } else {
+                    "($replaced)"
+                }
+                sb.append(out)
                 i = j
             } else {
                 sb.append(c)
