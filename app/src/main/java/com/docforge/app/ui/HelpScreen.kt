@@ -60,6 +60,63 @@ data class HelpSection(
 object HelpContent {
     val sections: List<HelpSection> = listOf(
         HelpSection(
+            "Extract content (v8)",
+            Icons.Filled.Image,
+            "Pull the parts out of a PDF: images, text, fonts and attachments.",
+            listOf(
+                "Open Tools and tap Extract. Pick the PDF once.",
+                "Images: tap Find images, then choose the ones to keep and Save selected.",
+                "Text: pick Plain text, Markdown or HTML, then Extract, then Save.",
+                "Fonts: List fonts shows which fonts are embedded. Only embedded fonts can be extracted.",
+                "Attachments: List attachments, then Save all into a folder."
+            )
+        ),
+        HelpSection(
+            "Measure and dimensions (v8)",
+            Icons.Filled.Description,
+            "Measure real distances and areas on a drawing, after one calibration.",
+            listOf(
+                "Annotate, then choose Measure in the toolbar.",
+                "Tap Calibrate and tap two points on a length you know. Enter the real length.",
+                "Distance: tap two points. Area: tap the outline, then tap the first point again.",
+                "Angle: tap three points, the middle is the corner. Pick mm, cm or in at the top.",
+                "Dimensions work the same way: choose the Dimension tool and drag a line."
+            )
+        ),
+        HelpSection(
+            "Callouts and stamps (v8)",
+            Icons.Filled.Description,
+            "Point at a detail, or put a seal on the page.",
+            listOf(
+                "Callout: choose Callout and drag a box, then type the text.",
+                "Drag the box, not the pointer, to move the note.",
+                "Stamp: choose Stamp, tap the page, then pick APPROVED, DRAFT and so on.",
+                "Create your own stamp with New stamp. Saved stamps stay in the app."
+            )
+        ),
+        HelpSection(
+            "Tabs and split screen (v8)",
+            Icons.Filled.Description,
+            "Keep several documents open, or read two at once.",
+            listOf(
+                "Open more than one PDF: a tab strip appears above the page.",
+                "Tap a tab to switch, tap the cross to close it, or swipe the strip left and right.",
+                "Ctrl+Tab and Ctrl+W work with an external keyboard.",
+                "Tools > Split screen shows two documents side by side, or above each other in portrait."
+            )
+        ),
+        HelpSection(
+            "Search modes and annotation files (v8)",
+            Icons.Filled.Search,
+            "Search with patterns, and move annotations between documents.",
+            listOf(
+                "In the viewer, Find text has Text, Regex, Boolean and Fuzzy modes.",
+                "Regex example: \\d{4}-\\d{2}-\\d{2}. Boolean: invoice AND paid, NOT draft, and \"exact phrase\".",
+                "Fuzzy finds invoice when you type invoce.",
+                "Tools > Annotation files exports JSON or XML, imports a file, merges two sets and exports highlights."
+            )
+        ),
+        HelpSection(
             "Getting started",
             Icons.Filled.Info,
             "DocForge works fully offline. You need no account and no internet.",

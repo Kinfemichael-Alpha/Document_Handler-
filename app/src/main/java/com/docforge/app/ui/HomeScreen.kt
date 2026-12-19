@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +26,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Tune
@@ -39,6 +43,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -62,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.docforge.app.data.AppSettings
+import com.docforge.app.data.RecentDoc
 import com.docforge.app.data.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -104,6 +111,11 @@ fun HomeScreen(
     }
     val pinned = pinnedKeys.mapNotNull { ToolCatalog.byKey(it) }
     val tools = ToolCatalog.ordered(orderKeys)
+    // DeX / Chrome OS desktop mode: a wide window with a hardware keyboard gets a 3-column home.
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val desktopLike = remember(configuration.smallestScreenWidthDp) {
+        isDesktopLike(context, configuration.smallestScreenWidthDp)
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.open(uri) { name -> onOpen(uri, name) }
@@ -156,6 +168,19 @@ fun HomeScreen(
             )
         }
     ) { padding ->
+        if (desktopLike) {
+            DesktopHome(
+                modifier = Modifier.padding(padding),
+                recents = recents,
+                tools = tools,
+                onOpenRecent = { uri -> vm.open(uri) { name -> onOpen(uri, name) } },
+                onOpenTool = onOpenTool,
+                onHelp = onHelp,
+                onCustomize = onCustomize,
+                onPick = { picker.launch(arrayOf("application/pdf")) }
+            )
+            return@Scaffold
+        }
         GlassBackground {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
@@ -401,6 +426,86 @@ private fun RecentThumbnail(uri: Uri) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit
             )
+        }
+    }
+}
+
+/**
+ * Three-column home for DeX and Chrome OS desktop mode: navigation rail, recent documents and
+ * the tool grid, so a wide window is not just a stretched phone layout.
+ */
+@Composable
+private fun DesktopHome(
+    modifier: Modifier,
+    recents: List<RecentDoc>,
+    tools: List<ToolEntry>,
+    onOpenRecent: (Uri) -> Unit,
+    onOpenTool: (String) -> Unit,
+    onHelp: () -> Unit,
+    onCustomize: () -> Unit,
+    onPick: () -> Unit
+) {
+    Row(modifier.fillMaxSize()) {
+        NavigationRail {
+            NavigationRailItem(
+                selected = true,
+                onClick = {},
+                icon = { Icon(Icons.Filled.Description, contentDescription = "Documents") },
+                label = { Text("Docs") }
+            )
+            NavigationRailItem(
+                selected = false,
+                onClick = { onOpenTool(Routes.TOOLS) },
+                icon = { Icon(Icons.Filled.Build, contentDescription = "Tools") },
+                label = { Text("Tools") }
+            )
+            NavigationRailItem(
+                selected = false,
+                onClick = onCustomize,
+                icon = { Icon(Icons.Filled.Tune, contentDescription = "Customize") },
+                label = { Text("Setup") }
+            )
+            NavigationRailItem(
+                selected = false,
+                onClick = onHelp,
+                icon = { Icon(Icons.Filled.Info, contentDescription = "Help") },
+                label = { Text("Help") }
+            )
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item { Text("Recent", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            if (recents.isEmpty()) {
+                item { Text("No documents yet.", style = MaterialTheme.typography.bodySmall) }
+            } else {
+                items(recents, key = { it.uri }) { doc ->
+                    val uri = Uri.parse(doc.uri)
+                    RecentCard(name = doc.name, openedAt = doc.openedAt, uri = uri) { onOpenRecent(uri) }
+                }
+            }
+            item {
+                Button(onClick = onPick, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text("Open PDF")
+                }
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1.2f).fillMaxHeight().padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item { Text("Tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            items(tools.chunked(2)) { rowTools ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowTools.forEach { tool ->
+                        MiniToolCard(tool, Modifier.weight(1f)) {
+                            if (tool.route != null) onOpenTool(tool.route) else onPick()
+                        }
+                    }
+                    if (rowTools.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }

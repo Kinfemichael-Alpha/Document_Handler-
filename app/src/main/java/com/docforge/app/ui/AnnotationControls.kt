@@ -24,7 +24,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.SquareFoot
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
@@ -94,6 +98,10 @@ fun toolIcon(tool: AnnotateTool): ImageVector = when (tool) {
     AnnotateTool.ARROW -> Icons.Filled.NorthEast
     AnnotateTool.SIGNATURE -> Icons.Filled.Draw
     AnnotateTool.REDACTION -> Icons.Filled.Block
+    AnnotateTool.CALLOUT -> Icons.Filled.Comment
+    AnnotateTool.STAMP -> Icons.Filled.CheckCircle
+    AnnotateTool.DIMENSION -> Icons.Filled.Straighten
+    AnnotateTool.MEASURE -> Icons.Filled.SquareFoot
 }
 
 fun typeIcon(type: AnnotationType): ImageVector = when (type) {
@@ -109,6 +117,10 @@ fun typeIcon(type: AnnotationType): ImageVector = when (type) {
     AnnotationType.ARROW -> Icons.Filled.NorthEast
     AnnotationType.SIGNATURE -> Icons.Filled.Draw
     AnnotationType.REDACTION -> Icons.Filled.Block
+    AnnotationType.CALLOUT -> Icons.Filled.Comment
+    AnnotationType.STAMP -> Icons.Filled.CheckCircle
+    AnnotationType.DIMENSION -> Icons.Filled.Straighten
+    AnnotationType.MEASURE -> Icons.Filled.SquareFoot
 }
 
 /** Compact bottom toolbar shown in annotate mode: icon buttons only. */
@@ -295,6 +307,10 @@ fun StyleSheet(
                     }
                 }
             )
+            CustomColorButton(selected = style.color) { hex ->
+                onStyleChange(style.copy(color = hex))
+                onColorRemembered(hex)
+            }
             if (allowFill) {
                 Text("Fill", style = MaterialTheme.typography.labelMedium)
                 ColorGrid(

@@ -62,7 +62,16 @@ object ToolCatalog {
         ToolEntry("security", "Security", "Biometric lock and secure delete", Icons.Filled.Description, Routes.SECURITY),
         ToolEntry("accessibility", "Accessibility", "High contrast, fonts, scales", Icons.Filled.Description, Routes.ACCESSIBILITY),
         ToolEntry("automation", "Automation", "Watch folders and scheduled tasks", Icons.Filled.Description, Routes.AUTOMATION),
-        ToolEntry("barcode", "Barcode & QR", "Generate and scan codes", Icons.Filled.Description, Routes.BARCODE)
+        ToolEntry("barcode", "Barcode & QR", "Generate and scan codes", Icons.Filled.Description, Routes.BARCODE),
+        // v8a
+        ToolEntry("extract", "Extract", "Images, text, fonts and attachments", Icons.Filled.Image, Routes.EXTRACT),
+        ToolEntry("bookmarks", "Bookmarks", "Edit the outline and build a TOC", Icons.AutoMirrored.Filled.MenuBook, Routes.BOOKMARKS),
+        ToolEntry("layers", "PDF layers", "Show, hide and rename layers", Icons.Filled.Layers, Routes.LAYERS),
+        ToolEntry("compare3", "Compare three", "Three documents side by side", Icons.Filled.Difference, Routes.COMPARE3),
+        ToolEntry("mergeorder", "Merge in order", "Reorder and interleave pages", Icons.Filled.Merge, Routes.MERGE_ORDER),
+        ToolEntry("splitbookmarks", "Split by bookmarks", "One file per bookmark", Icons.Filled.ContentCut, Routes.SPLIT_BOOKMARKS),
+        ToolEntry("transfer", "Annotation files", "Export, import and merge annotations", Icons.Filled.Description, Routes.TRANSFER),
+        ToolEntry("splitview", "Split screen", "Two documents at the same time", Icons.Filled.Dashboard, Routes.SPLIT_VIEW)
     )
 
     fun byKey(key: String): ToolEntry? = tools.firstOrNull { it.key == key }

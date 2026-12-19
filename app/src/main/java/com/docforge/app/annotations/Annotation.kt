@@ -21,7 +21,12 @@ enum class AnnotationType(val key: String, val displayName: String) {
     LINE("line", "Line"),
     ARROW("arrow", "Arrow"),
     SIGNATURE("signature", "Signature"),
-    REDACTION("redaction", "Redaction");
+    REDACTION("redaction", "Redaction"),
+    // v8a kinds. All of them keep their geometry in the metadata map, so the schema stays 1.
+    CALLOUT("callout", "Callout"),
+    STAMP("stamp", "Stamp"),
+    DIMENSION("dimension", "Dimension"),
+    MEASURE("measure", "Measurement");
 
     companion object {
         fun fromKey(key: String?): AnnotationType? = entries.firstOrNull { it.key == key }
@@ -152,6 +157,9 @@ data class AnnotationStyle(
  *  - "points":    array of {x, y} normalized points (freehand, line, arrow)
  *  - "rotation":  rotation in degrees around the bounds center
  *  - "strokes":   array of point arrays (drawn signatures, coordinates relative to the bounds)
+ *  - "measureKind": "distance" | "area" | "angle" (measure annotations)
+ *  - "dimKind":   "horizontal" | "vertical" | "aligned" (dimension annotations)
+ *  - "target":    {x, y} page point a callout pointer points at
  */
 data class Annotation(
     val id: String = UUID.randomUUID().toString(),
@@ -207,6 +215,14 @@ data class Annotation(
         return copy(metadata = meta)
     }
 
+    fun metaString(key: String, fallback: String = ""): String = metadata.optString(key, fallback)
+
+    fun withMeta(key: String, value: Any): Annotation {
+        val meta = metadataCopy()
+        meta.put(key, value)
+        return copy(metadata = meta)
+    }
+
     fun withRotation(degrees: Float): Annotation {
         val meta = metadataCopy()
         meta.put(META_ROTATION, degrees.toDouble())
@@ -236,6 +252,10 @@ data class Annotation(
         const val META_POINTS = "points"
         const val META_ROTATION = "rotation"
         const val META_STROKES = "strokes"
+        const val META_MEASURE_KIND = "measureKind"
+        const val META_DIM_KIND = "dimKind"
+        const val META_TARGET = "target"
+        const val META_VALUE = "value"
 
         fun defaultStyleFor(type: AnnotationType): AnnotationStyle = when (type) {
             AnnotationType.HIGHLIGHT -> AnnotationStyle(color = "#FFFF00", opacity = 0.4f)
@@ -250,6 +270,12 @@ data class Annotation(
                 fontFamily = FontCatalog.GREAT_VIBES, fontSize = 36f
             )
             AnnotationType.REDACTION -> AnnotationStyle(color = "#000000", opacity = 1f, strokeWidth = 1f)
+            AnnotationType.CALLOUT -> AnnotationStyle(
+                color = "#212121", opacity = 1f, strokeWidth = 1.5f, fontSize = 12f, fillColor = "#FFFFFF"
+            )
+            AnnotationType.STAMP -> AnnotationStyle(color = "#C62828", opacity = 1f, strokeWidth = 3f, bold = true, fontSize = 20f)
+            AnnotationType.DIMENSION -> AnnotationStyle(color = "#1565C0", opacity = 1f, strokeWidth = 1.5f)
+            AnnotationType.MEASURE -> AnnotationStyle(color = "#00897B", opacity = 1f, strokeWidth = 2f)
         }
 
         fun fromJson(o: JSONObject?): Annotation? {

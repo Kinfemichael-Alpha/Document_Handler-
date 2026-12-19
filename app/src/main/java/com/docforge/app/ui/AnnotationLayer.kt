@@ -3,8 +3,14 @@ package com.docforge.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +29,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -41,7 +51,12 @@ import com.docforge.app.annotations.Annotation
 import com.docforge.app.annotations.AnnotationTransforms
 import com.docforge.app.annotations.AnnotationType
 import com.docforge.app.annotations.Bounds
+import com.docforge.app.annotations.Calibration
+import com.docforge.app.annotations.DimensionKind
 import com.docforge.app.annotations.FontCatalog
+import com.docforge.app.annotations.MeasureKind
+import com.docforge.app.annotations.MeasureMath
+import com.docforge.app.annotations.MeasureUnit
 import com.docforge.app.annotations.NormPoint
 import com.docforge.app.annotations.PageText
 import com.docforge.app.annotations.PdfTextLayout
@@ -128,13 +143,91 @@ fun AnnotationLayer(
     onOpenNote: (Annotation) -> Unit,
     onPlaceSignature: (NormPoint) -> Unit,
     onMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // v8a: measure / dimension / stamp input.
+    measureKind: MeasureKind = MeasureKind.DISTANCE,
+    dimensionKind: DimensionKind = DimensionKind.ALIGNED,
+    calibration: Calibration = Calibration(),
+    measureUnit: MeasureUnit = MeasureUnit.POINTS,
+    measureFinishTick: Int = 0,
+    onMeasurePoints: (Int) -> Unit = {},
+    onMeasureCommit: (Annotation) -> Unit = {},
+    onCalibrate: (List<NormPoint>) -> Unit = {},
+    onPlaceStamp: (NormPoint) -> Unit = {}
 ) {
     val context = LocalContext.current
     val fonts = rememberDocFonts(context)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     var draft by remember { mutableStateOf<Annotation?>(null) }
+
+    // Points tapped so far for the measure tool, and the page they belong to.
+    val measurePoints = remember { mutableStateOf<List<NormPoint>>(emptyList()) }
+    val measurePage = remember { androidx.compose.runtime.mutableIntStateOf(pageIndex) }
+
+    val measureKindS = rememberUpdatedState(measureKind)
+    val dimensionKindS = rememberUpdatedState(dimensionKind)
+    val calibrationS = rememberUpdatedState(calibration)
+    val measureUnitS = rememberUpdatedState(measureUnit)
+    val onMeasurePointsS = rememberUpdatedState(onMeasurePoints)
+    val onMeasureCommitS = rememberUpdatedState(onMeasureCommit)
+    val onCalibrateS = rememberUpdatedState(onCalibrate)
+    val onPlaceStampS = rememberUpdatedState(onPlaceStamp)
+
+    /** Builds a measurement annotation with the label computed at the current scale. */
+    fun buildMeasure(points: List<NormPoint>, kind: MeasureKind, pageIdx: Int): Annotation {
+        val label = if (kind == MeasureKind.CALIBRATION) {
+            MeasureMath.formatLength(
+                MeasureMath.distance(
+                    MeasureMath.toPagePoints(points, pageWidthPt, pageHeightPt).firstOrNull() ?: (0f to 0f),
+                    MeasureMath.toPagePoints(points, pageWidthPt, pageHeightPt).getOrNull(1) ?: (0f to 0f)
+                ),
+                calibrationS.value, measureUnitS.value
+            )
+        } else {
+            MeasureMath.label(kind, points, pageWidthPt, pageHeightPt, calibrationS.value, measureUnitS.value)
+        }
+        return Annotation(
+            type = AnnotationType.MEASURE,
+            pageIndex = pageIdx,
+            bounds = AnnotationTransforms.boundsOfPoints(points),
+            style = Annotation.defaultStyleFor(AnnotationType.MEASURE),
+            content = label
+        )
+            .withPoints(points)
+            .withMeta(Annotation.META_MEASURE_KIND, kind.key)
+            .withMeta(Annotation.META_VALUE, label)
+            .withMeta("unit", measureUnitS.value.key)
+    }
+
+    /** Builds a dimension annotation with its measured label. */
+    fun buildDimension(points: List<NormPoint>): Annotation {
+        val pagePts = MeasureMath.toPagePoints(points, pageWidthPt, pageHeightPt)
+        val lengthPt = MeasureMath.dimensionLength(pagePts, dimensionKindS.value)
+        val label = MeasureMath.formatLength(lengthPt, calibrationS.value, measureUnitS.value)
+        return Annotation(
+            type = AnnotationType.DIMENSION,
+            pageIndex = measurePage.intValue,
+            bounds = AnnotationTransforms.boundsOfPoints(points),
+            style = Annotation.defaultStyleFor(AnnotationType.DIMENSION),
+            content = label
+        )
+            .withPoints(points)
+            .withMeta(Annotation.META_DIM_KIND, dimensionKindS.value.key)
+            .withMeta(Annotation.META_VALUE, label)
+    }
+
+    // "Finish area" from the viewer bar commits the polygon that is on the page.
+    LaunchedEffect(measureFinishTick) {
+        if (measureFinishTick > 0) {
+            val pts = measurePoints.value
+            measurePoints.value = emptyList()
+            onMeasurePointsS.value(0)
+            if (pts.size >= 3 && measureKindS.value == MeasureKind.AREA) {
+                onMeasureCommitS.value(buildMeasure(pts, MeasureKind.AREA, measurePage.intValue))
+            }
+        }
+    }
 
     val editorS = rememberUpdatedState(editor)
     val annotationsS = rememberUpdatedState(annotations)
@@ -151,7 +244,53 @@ fun AnnotationLayer(
 
     val selectionColor = androidx.compose.material3.MaterialTheme.colorScheme.primary
 
+    // Mouse right-click: annotate menu on an annotation, copy on text.
+    val clipboard = LocalClipboardManager.current
+    var contextMenu by remember { mutableStateOf<Pair<Annotation, Offset>?>(null) }
+
     val canvasModifier = modifier.fillMaxSize().then(
+        if (interactive) {
+            Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (!interactiveS.value) continue
+                        if (event.type != PointerEventType.Press || !event.buttons.isSecondaryPressed) continue
+                        val position = event.changes.firstOrNull()?.position ?: continue
+                        val map = PageTransform(size.width.toFloat(), size.height.toFloat(), rotationS.value)
+                        val point = map.toNormalized(position)
+                        val target = hitAnnotation(
+                            editorS.value.items.toList(),
+                            point.x,
+                            point.y,
+                            pageIndex,
+                            editorS.value.hiddenTypes,
+                            HIT_PAD
+                        )
+                        if (target != null) {
+                            editorS.value.select(target.id)
+                            contextMenu = target to position
+                        } else {
+                            val words = PdfTextLayout.quadsIn(textPageS.value, Bounds(point.x, point.y, 0.001f, 0.001f), 0.01f)
+                            if (words.isNotEmpty()) {
+                                val page = textPageS.value
+                                val text = page?.boxes
+                                    ?.filter { box -> words.any { it.toBounds().intersects(box.quad.toBounds(), 0.004f) } }
+                                    ?.joinToString(" ") { it.text }
+                                if (!text.isNullOrBlank()) {
+                                    clipboard.setText(AnnotatedString(text))
+                                    messageS.value("Text copied.")
+                                }
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
+    ).then(
         if (interactive) {
             Modifier.pointerInput(Unit) {
                 val rotateOffsetPx = with(density) { 28.dp.toPx() }
@@ -160,6 +299,14 @@ fun AnnotationLayer(
                 awaitEachGesture {
                     if (!interactiveS.value) return@awaitEachGesture
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val fromStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                    if (fromStylus) {
+                        PenState.stylusDown = true
+                    } else if (PenState.stylusDown) {
+                        // Palm rejection: a finger on the glass while the pen is down is ignored.
+                        return@awaitEachGesture
+                    }
+                    var pressurePeak = down.pressure
                     val ed = editorS.value
                     val toolNow = toolS.value
                     val pageIdx = pageIndex
@@ -219,6 +366,7 @@ fun AnnotationLayer(
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change != null && change.pressed) {
                             val pos = change.position
+                            if (change.pressure > pressurePeak) pressurePeak = change.pressure
                             if (!moved && (pos - down.position).getDistance() > touchSlop) moved = true
                             lastDisplay = pos
                             if (moved) {
@@ -325,6 +473,17 @@ fun AnnotationLayer(
                                         if (toolNow.type == AnnotationType.LINE || toolNow.type == AnnotationType.ARROW) {
                                             a = a.withPoints(listOf(NormPoint(shapeStart.x, shapeStart.y), NormPoint(cur.x, cur.y)))
                                         }
+                                        if (toolNow.type == AnnotationType.DIMENSION) {
+                                            measurePage.intValue = pageIdx
+                                            a = buildDimension(
+                                                listOf(NormPoint(shapeStart.x, shapeStart.y), NormPoint(cur.x, cur.y))
+                                            ).withStyle(activeStyleS.value.toStyle())
+                                        }
+                                        if (toolNow.type == AnnotationType.CALLOUT) {
+                                            a = a.withPoints(
+                                                listOf(NormPoint(bounds.x, bounds.bottom))
+                                            )
+                                        }
                                         draft = a
                                     }
                                     toolNow.isRedaction -> {
@@ -370,7 +529,20 @@ fun AnnotationLayer(
                         toolNow == AnnotateTool.FREEHAND -> {
                             val d = draft
                             draft = null
-                            if (d != null && d.points().size >= 2) ed.add(d)
+                            if (d != null && d.points().size >= 2) {
+                                // Pen pressure scales the stroke width; a finger keeps the set width.
+                                val factor = if (pressurePeak > 0.01f && pressurePeak < 0.99f) {
+                                    0.55f + 1.35f * pressurePeak
+                                } else {
+                                    1f
+                                }
+                                val styled = if (factor != 1f) {
+                                    d.copy(style = d.style.copy(strokeWidth = d.style.strokeWidth * factor))
+                                } else {
+                                    d
+                                }
+                                ed.add(styled)
+                            }
                         }
                         toolNow.isTextHugging -> {
                             draft = null
@@ -395,20 +567,81 @@ fun AnnotationLayer(
                             val d = draft
                             draft = null
                             if (d != null && moved) {
-                                val bigEnough = if (d.type == AnnotationType.LINE || d.type == AnnotationType.ARROW) {
+                                val bigEnough = if (d.type == AnnotationType.LINE || d.type == AnnotationType.ARROW ||
+                                    d.type == AnnotationType.DIMENSION
+                                ) {
                                     val pts = d.points()
                                     pts.size == 2 && abs(pts[0].x - pts[1].x) + abs(pts[0].y - pts[1].y) > 0.01f
                                 } else {
                                     d.bounds.w > 0.008f && d.bounds.h > 0.008f
                                 }
                                 if (bigEnough) {
-                                    ed.add(d)
+                                    when (d.type) {
+                                        AnnotationType.DIMENSION -> ed.add(buildDimension(d.points()))
+                                        AnnotationType.CALLOUT -> {
+                                            val box = d.bounds
+                                            // Pointer target sits just outside the box, at its bottom-left.
+                                            val created = d.withPoints(
+                                                listOf(NormPoint(box.x - 0.05f, box.bottom + 0.04f))
+                                            )
+                                            ed.add(created)
+                                            editTextS.value(created)
+                                        }
+                                        else -> ed.add(d)
+                                    }
                                     if (toolNow.isRedaction) messageS.value("Redaction box added. Apply redactions from Tools to remove the content.")
                                 }
                             }
                         }
                         toolNow == AnnotateTool.SIGNATURE -> {
                             if (!moved) placeSignatureS.value(NormPoint(start.x, start.y))
+                        }
+                        toolNow == AnnotateTool.STAMP -> {
+                            if (!moved) onPlaceStampS.value(NormPoint(start.x, start.y))
+                        }
+                        toolNow == AnnotateTool.MEASURE -> {
+                            if (!moved) {
+                                val kind = measureKindS.value
+                                val point = NormPoint(start.x.coerceIn(0f, 1f), start.y.coerceIn(0f, 1f))
+                                measurePage.intValue = pageIdx
+                                val existing = if (measurePoints.value.isEmpty()) emptyList() else measurePoints.value
+                                val pts = existing + point
+                                val commit: (List<NormPoint>) -> Unit = { list ->
+                                    measurePoints.value = emptyList()
+                                    onMeasurePointsS.value(0)
+                                    if (kind == MeasureKind.CALIBRATION) {
+                                        onCalibrateS.value(list)
+                                    } else {
+                                        onMeasureCommitS.value(buildMeasure(list, kind, pageIdx))
+                                    }
+                                }
+                                when (kind) {
+                                    MeasureKind.DISTANCE, MeasureKind.CALIBRATION -> {
+                                        if (pts.size >= 2) commit(pts.take(2)) else {
+                                            measurePoints.value = pts
+                                            onMeasurePointsS.value(pts.size)
+                                        }
+                                    }
+                                    MeasureKind.ANGLE -> {
+                                        if (pts.size >= 3) commit(pts.take(3)) else {
+                                            measurePoints.value = pts
+                                            onMeasurePointsS.value(pts.size)
+                                        }
+                                    }
+                                    MeasureKind.AREA -> {
+                                        val first = pts.first()
+                                        val closes = pts.size >= 4 && abs(point.x - first.x) < 0.03f && abs(point.y - first.y) < 0.03f
+                                        if (closes) {
+                                            commit(pts.dropLast(1))
+                                        } else if (pts.size >= 16) {
+                                            commit(pts)
+                                        } else {
+                                            measurePoints.value = pts
+                                            onMeasurePointsS.value(pts.size)
+                                        }
+                                    }
+                                }
+                            }
                         }
                         toolNow == AnnotateTool.STICKY_NOTE -> {
                             if (!moved) {
@@ -454,6 +687,7 @@ fun AnnotationLayer(
                         }
                         else -> Unit
                     }
+                    if (fromStylus) PenState.stylusDown = false
                 }
             }
         } else {
@@ -461,6 +695,7 @@ fun AnnotationLayer(
         }
     )
 
+    Box(Modifier.fillMaxSize()) {
     Canvas(canvasModifier) {
         val rot = ((rotation % 4) + 4) % 4
         val map = PageTransform(size.width, size.height, rot)
@@ -490,6 +725,28 @@ fun AnnotationLayer(
             }
             draft?.let { d ->
                 if (d.pageIndex == pageIndex) drawAnnotation(d, map, scale, fonts, measurer, selectionColor, true)
+            }
+            // Points tapped so far in the measure tool.
+            val pending = measurePoints.value
+            if (pending.isNotEmpty() && measurePage.intValue == pageIndex) {
+                val pts = pending.map { Offset(it.x * map.pageW, it.y * map.pageH) }
+                val accent = hexToColor("#00897B")
+                if (pts.size >= 2) {
+                    val path = Path().apply {
+                        moveTo(pts[0].x, pts[0].y)
+                        for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                        if (measureKindS.value == MeasureKind.AREA) close()
+                    }
+                    drawPath(
+                        path,
+                        color = accent,
+                        style = Stroke(width = 2f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+                pts.forEach { p ->
+                    drawCircle(color = Color.White, radius = 4f * scale, center = p)
+                    drawCircle(color = accent, radius = 4f * scale, center = p, style = Stroke(width = 1.5f * scale))
+                }
             }
         }
 
@@ -526,6 +783,56 @@ fun AnnotationLayer(
                 drawCircle(color = selectionColor, radius = 6.dp.toPx(), center = rp, style = Stroke(width = 1.5.dp.toPx()))
             }
         }
+    }
+
+    // Right-click menu for the annotation under the mouse.
+    val menu = contextMenu
+    if (menu != null) {
+        val anchor = menu.second
+        DropdownMenu(
+            expanded = true,
+            onDismissRequest = { contextMenu = null },
+            modifier = Modifier.offset(
+                x = with(density) { anchor.x.toDp() },
+                y = with(density) { anchor.y.toDp() }
+            )
+        ) {
+            DropdownMenuItem(
+                text = { Text("Edit") },
+                onClick = {
+                    contextMenu = null
+                    when (menu.first.type) {
+                        AnnotationType.STICKY_NOTE -> openNoteS.value(menu.first)
+                        else -> editTextS.value(menu.first)
+                    }
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Duplicate") },
+                onClick = {
+                    contextMenu = null
+                    editorS.value.add(menu.first.duplicate())
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Colour") },
+                onClick = {
+                    contextMenu = null
+                    val next = if (menu.first.style.color.equals("#FFFF00", true)) "#4CAF50" else "#FFFF00"
+                    editorS.value.mutate(select = menu.first.id) { list ->
+                        list.map { if (it.id == menu.first.id) it.withStyle(it.style.copy(color = next)) else it }
+                    }
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Delete") },
+                onClick = {
+                    contextMenu = null
+                    editorS.value.mutate(select = null) { list -> list.filter { it.id != menu.first.id } }
+                }
+            )
+        }
+    }
     }
 }
 
@@ -757,6 +1064,172 @@ private fun DrawScope.drawAnnotation(
                     topLeft = Offset(b.x * pw, b.y * ph),
                     size = Size(b.w * pw, b.h * ph)
                 )
+            }
+            AnnotationType.CALLOUT -> {
+                val b = a.bounds
+                val box = Rect(Offset(b.x * pw, b.y * ph), Size(b.w * pw, b.h * ph))
+                val target = a.points().firstOrNull()?.let { Offset(it.x * pw, it.y * ph) }
+                    ?: Offset(box.left, box.bottom)
+                if (target != Offset.Unspecified) {
+                    val cx = box.center.x
+                    val cy = box.center.y
+                    val dx = target.x - cx
+                    val dy = target.y - cy
+                    val kx = if (abs(dx) > 0.01f) (box.width / 2f) / abs(dx) else Float.MAX_VALUE
+                    val ky = if (abs(dy) > 0.01f) (box.height / 2f) / abs(dy) else Float.MAX_VALUE
+                    val k = minOf(kx, ky, 1f)
+                    drawLine(
+                        color = hexToColor(style.color).copy(alpha = style.opacity.coerceIn(0.05f, 1f)),
+                        start = Offset(cx + dx * k, cy + dy * k),
+                        end = target,
+                        strokeWidth = stroke
+                    )
+                    drawCircle(color = hexToColor(style.color), radius = 3f * scale, center = target)
+                }
+                val fillHex = style.fillColor ?: "#FFFFFF"
+                drawRect(
+                    color = hexToColor(fillHex).copy(alpha = style.opacity.coerceIn(0.05f, 1f)),
+                    topLeft = box.topLeft,
+                    size = box.size,
+                    style = Stroke(width = stroke)
+                )
+                if (a.content.isNotBlank()) {
+                    val family = fonts[style.fontFamily] ?: fonts[FontCatalog.DEFAULT] ?: FontFamily.Default
+                    val layout = measurer.measure(
+                        text = AnnotatedString(a.content),
+                        style = TextStyle(
+                            color = color,
+                            fontSize = (style.fontSize * scale).toSp(),
+                            fontFamily = family,
+                            fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+                            fontStyle = if (style.italic) FontStyle.Italic else FontStyle.Normal
+                        ),
+                        constraints = Constraints(maxWidth = (box.width - 6f * scale).toInt().coerceAtLeast(1))
+                    )
+                    drawText(layout, topLeft = Offset(box.left + 3f * scale, box.top + 3f * scale))
+                }
+            }
+            AnnotationType.STAMP -> {
+                val b = a.bounds
+                val topLeft = Offset(b.x * pw, b.y * ph)
+                val size = Size(b.w * pw, b.h * ph)
+                if (a.metadata.optBoolean("border", true)) {
+                    drawRect(color = color, topLeft = topLeft, size = size, style = Stroke(width = stroke))
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(topLeft.x + 3f * scale, topLeft.y + 3f * scale),
+                        size = Size((size.width - 6f * scale).coerceAtLeast(1f), (size.height - 6f * scale).coerceAtLeast(1f)),
+                        style = Stroke(width = stroke * 0.5f)
+                    )
+                }
+                if (a.content.isNotBlank()) {
+                    val family = fonts[FontCatalog.DEFAULT] ?: FontFamily.Default
+                    fun layoutAt(px: Float) = measurer.measure(
+                        text = AnnotatedString(a.content),
+                        style = TextStyle(
+                            color = color,
+                            fontSize = px.toSp(),
+                            fontFamily = family,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        constraints = Constraints(maxWidth = Int.MAX_VALUE)
+                    )
+                    var layout = layoutAt((size.height * 0.62f).coerceAtLeast(6f))
+                    if (layout.size.width > size.width * 0.9f) {
+                        layout = layoutAt((size.height * 0.62f) * (size.width * 0.9f) / layout.size.width.toFloat())
+                    }
+                    drawText(
+                        layout,
+                        topLeft = Offset(
+                            topLeft.x + (size.width - layout.size.width) / 2f,
+                            topLeft.y + (size.height - layout.size.height) / 2f
+                        )
+                    )
+                }
+            }
+            AnnotationType.DIMENSION -> {
+                val pts = a.points()
+                if (pts.size >= 2) {
+                    val p1 = Offset(pts[0].x * pw, pts[0].y * ph)
+                    val p2 = Offset(pts[1].x * pw, pts[1].y * ph)
+                    val angle = atan2((p2.y - p1.y).toDouble(), (p2.x - p1.x).toDouble())
+                    val ex = kotlin.math.cos(angle + Math.PI / 2).toFloat() * 8f * scale
+                    val ey = kotlin.math.sin(angle + Math.PI / 2).toFloat() * 8f * scale
+                    drawLine(color, Offset(p1.x - ex, p1.y - ey), Offset(p1.x + ex, p1.y + ey), strokeWidth = stroke)
+                    drawLine(color, Offset(p2.x - ex, p2.y - ey), Offset(p2.x + ex, p2.y + ey), strokeWidth = stroke)
+                    drawLine(color, p1, p2, strokeWidth = stroke)
+                    val head = (6f * scale + stroke * 2f)
+                    val spread = Math.toRadians(22.0)
+                    listOf(p1 to angle, p2 to angle + Math.PI).forEach { (point, dir) ->
+                        drawLine(
+                            color,
+                            point,
+                            Offset(
+                                point.x + head * kotlin.math.cos(dir - spread).toFloat(),
+                                point.y + head * kotlin.math.sin(dir - spread).toFloat()
+                            ),
+                            strokeWidth = stroke
+                        )
+                        drawLine(
+                            color,
+                            point,
+                            Offset(
+                                point.x + head * kotlin.math.cos(dir + spread).toFloat(),
+                                point.y + head * kotlin.math.sin(dir + spread).toFloat()
+                            ),
+                            strokeWidth = stroke
+                        )
+                    }
+                    val label = a.metaString(Annotation.META_VALUE)
+                    if (label.isNotBlank()) {
+                        val layout = measurer.measure(
+                            text = AnnotatedString(label),
+                            style = TextStyle(
+                                color = color,
+                                fontSize = (style.fontSize.coerceIn(6f, 24f) * scale).toSp(),
+                                fontFamily = fonts[FontCatalog.DEFAULT] ?: FontFamily.Default
+                            ),
+                            constraints = Constraints(maxWidth = Int.MAX_VALUE)
+                        )
+                        drawText(
+                            layout,
+                            topLeft = Offset(
+                                (p1.x + p2.x) / 2f - layout.size.width / 2f,
+                                (p1.y + p2.y) / 2f - layout.size.height - 2f * scale
+                            )
+                        )
+                    }
+                }
+            }
+            AnnotationType.MEASURE -> {
+                val pts = a.points().map { Offset(it.x * pw, it.y * ph) }
+                if (pts.size >= 2) {
+                    val kind = a.metaString(Annotation.META_MEASURE_KIND, "distance")
+                    val path = Path().apply {
+                        moveTo(pts[0].x, pts[0].y)
+                        for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                        if (kind == "area") close()
+                    }
+                    if (kind == "area") {
+                        drawPath(path, color = color.copy(alpha = 0.18f))
+                    }
+                    drawPath(path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    pts.forEach { p -> drawRect(color, Offset(p.x - 2f, p.y - 2f), Size(4f, 4f)) }
+                    val label = a.metaString(Annotation.META_VALUE)
+                    if (label.isNotBlank()) {
+                        val layout = measurer.measure(
+                            text = AnnotatedString(label),
+                            style = TextStyle(
+                                color = color,
+                                fontSize = (style.fontSize.coerceIn(8f, 22f) * scale).toSp(),
+                                fontFamily = fonts[FontCatalog.DEFAULT] ?: FontFamily.Default,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            constraints = Constraints(maxWidth = Int.MAX_VALUE)
+                        )
+                        drawText(layout, topLeft = Offset(pts.last().x + 3f * scale, pts.last().y + 3f * scale))
+                    }
+                }
             }
             AnnotationType.SIGNATURE -> {
                 val b = a.bounds

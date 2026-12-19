@@ -89,10 +89,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.CompositionLocalProvider
 import com.docforge.app.annotations.Annotation
 import com.docforge.app.annotations.AnnotationStore
 import com.docforge.app.annotations.AnnotationType
+import com.docforge.app.annotations.Calibration
+import com.docforge.app.annotations.DimensionKind
+import com.docforge.app.annotations.MeasureKind
+import com.docforge.app.annotations.MeasureMath
+import com.docforge.app.annotations.MeasureUnit
 import com.docforge.app.annotations.NormPoint
+import com.docforge.app.annotations.StampItem
+import com.docforge.app.annotations.StampLibrary
+import com.docforge.app.annotations.Stamps
+import com.docforge.app.data.MeasureStore
+import com.docforge.app.data.TabStore
+import com.docforge.app.pdf.BookmarkNode
+import com.docforge.app.pdf.BookmarkTools
+import kotlin.math.hypot
 import com.docforge.app.annotations.SignatureAnnotation
 import com.docforge.app.annotations.SignatureItem
 import com.docforge.app.annotations.PageText
@@ -115,7 +129,13 @@ private const val PAGE_ASPECT = 0.707f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PdfViewerScreen(uri: Uri, title: String, onBack: () -> Unit) {
+fun PdfViewerScreen(
+    uri: Uri,
+    title: String,
+    onBack: () -> Unit,
+    onSwitchDocument: (Uri, String) -> Unit = { _, _ -> },
+    onOpenBookmarks: () -> Unit = {}
+) {
     val context = LocalContext.current
     val pfd = remember(uri) { runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() }
     val renderer = remember(pfd) { pfd?.let { runCatching { PdfRenderer(it) }.getOrNull() } }
@@ -147,14 +167,28 @@ fun PdfViewerScreen(uri: Uri, title: String, onBack: () -> Unit) {
             }
         }
     } else {
-        ViewerContent(renderer = renderer, uri = uri, title = title, onBack = onBack)
+        ViewerContent(
+            renderer = renderer,
+            uri = uri,
+            title = title,
+            onBack = onBack,
+            onSwitchDocument = onSwitchDocument,
+            onOpenBookmarks = onOpenBookmarks
+        )
     }
 }
 
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack: () -> Unit) {
+private fun ViewerContent(
+    renderer: PdfRenderer,
+    uri: Uri,
+    title: String,
+    onBack: () -> Unit,
+    onSwitchDocument: (Uri, String) -> Unit,
+    onOpenBookmarks: () -> Unit
+) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val screenWidthPx = (LocalConfiguration.current.screenWidthDp * LocalDensity.current.density).toInt()
@@ -166,6 +200,28 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     val store = remember(uri) { AnnotationStore(appContext) }
     val settings = remember { AppSettings(appContext) }
     val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings) }
+
+    // v8a: tabs, measurement scale and stamps.
+    val tabStore = remember { TabStore(appContext) }
+    var tabs by remember { mutableStateOf(tabStore.open(uri, title)) }
+    val measureStore = remember { MeasureStore(appContext) }
+    var calibration by remember(uri) { mutableStateOf(measureStore.load(uri.toString())) }
+    var measureKind by remember { mutableStateOf(MeasureKind.DISTANCE) }
+    var measureUnit by remember(uri) { mutableStateOf(calibration.unit) }
+    var dimensionKind by remember { mutableStateOf(DimensionKind.ALIGNED) }
+    var measureFinishTick by remember { mutableIntStateOf(0) }
+    var measurePointCount by remember { mutableIntStateOf(0) }
+    var pendingCalibrationPt by remember { mutableStateOf<Float?>(null) }
+    var showCalibration by remember { mutableStateOf(false) }
+    val stampLibrary = remember { StampLibrary(appContext) }
+    var customStamps by remember { mutableStateOf(stampLibrary.custom()) }
+    var showStampPicker by remember { mutableStateOf(false) }
+    var pendingStampPoint by remember { mutableStateOf<NormPoint?>(null) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var bookmarkTree by remember { mutableStateOf<List<BookmarkNode>>(emptyList()) }
+    val tabPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null) onSwitchDocument(picked, documentName(appContext, picked))
+    }
 
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     var paged by rememberSaveable { mutableStateOf(false) }
@@ -219,6 +275,9 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
         if (type != null) activeStyle = AnnotationStyleValue.from(Annotation.defaultStyleFor(type))
         // The signature tool opens the picker first; placement happens on the next page tap.
         if (newTool == AnnotateTool.SIGNATURE) showSignaturePicker = true
+        // Stamps are chosen after the tap, so the box lands where the user pointed.
+        if (newTool == AnnotateTool.STAMP) notify("Tap the page, then choose a stamp.")
+        if (newTool == AnnotateTool.MEASURE) measurePointCount = 0
     }
 
     /** Places the chosen signature centered on a tap point and returns to the select tool. */
@@ -242,6 +301,46 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
         }
         runCatching { context.startActivity(Intent.createChooser(intent, "Share PDF")) }
             .onFailure { notify("No app available to share") }
+    }
+
+    LaunchedEffect(uri) {
+        tabs = tabStore.open(uri, title)
+    }
+
+    LaunchedEffect(showBookmarks) {
+        if (showBookmarks) {
+            bookmarkTree = withContext(Dispatchers.IO) {
+                runCatching { BookmarkTools.read(appContext, uri) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    // Keyboard shortcuts for this viewer. Cleared when the viewer leaves.
+    DisposableEffect(uri) {
+        HotkeyBus.onFind = { showSearch = true }
+        HotkeyBus.onUndo = { editor.undo() }
+        HotkeyBus.onRedo = { editor.redo() }
+        HotkeyBus.onBookmark = { showBookmarks = true }
+        HotkeyBus.onSave = { editor.saveNow(); notify("Annotations saved.") }
+        HotkeyBus.onPageDelta = { delta ->
+            val target = (current + delta).coerceIn(0, count - 1)
+            if (target != current) {
+                goToPage(target)
+                true
+            } else {
+                false
+            }
+        }
+        HotkeyBus.onEscape = {
+            if (annotateMode) {
+                annotateMode = false
+                editor.select(null)
+                true
+            } else {
+                false
+            }
+        }
+        onDispose { HotkeyBus.clear() }
     }
 
     // ------------------------------------------------------------ async data
@@ -490,6 +589,34 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
             if (annotateMode) {
                 val selected = editor.selected()
                 Column {
+                    if (tool == AnnotateTool.MEASURE) {
+                        MeasureBar(
+                            kind = measureKind,
+                            unit = measureUnit,
+                            calibration = calibration,
+                            pointCount = measurePointCount,
+                            onKindChange = { measureKind = it; measurePointCount = 0 },
+                            onUnitChange = { measureUnit = it },
+                            onFinish = { measureFinishTick++ },
+                            onCancel = {
+                                measureKind = MeasureKind.DISTANCE
+                                measureFinishTick++
+                                measurePointCount = 0
+                            },
+                            onCalibrate = {
+                                measureKind = MeasureKind.CALIBRATION
+                                measurePointCount = 0
+                                notify("Tap two points on a length you know.")
+                            }
+                        )
+                    }
+                    if (tool == AnnotateTool.DIMENSION) {
+                        DimensionKindChips(
+                            selected = dimensionKind,
+                            onSelect = { dimensionKind = it },
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                     if (tool == AnnotateTool.SELECT && selected != null) {
                         SelectionBar(
                             annotation = selected,
@@ -499,7 +626,10 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                                 styleSheetForSelection = true
                                 showStyleSheet = true
                             },
-                            onEdit = if (selected.type == AnnotationType.TEXT_BOX || selected.type == AnnotationType.STICKY_NOTE) {
+                            onEdit = if (selected.type == AnnotationType.TEXT_BOX ||
+                                selected.type == AnnotationType.STICKY_NOTE ||
+                                selected.type == AnnotationType.CALLOUT
+                            ) {
                                 { editingTextId = selected.id }
                             } else null,
                             onDeselect = { editor.select(null) }
@@ -552,10 +682,49 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
             }
         }
     ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            ViewerTabStrip(
+                tabs = tabs,
+                activeUri = uri.toString(),
+                onSelect = { tab -> onSwitchDocument(Uri.parse(tab.uri), tab.name) },
+                onClose = { tab ->
+                    tabs = tabStore.close(tab.uri)
+                    if (tab.uri == uri.toString()) {
+                        tabs.firstOrNull()?.let { next ->
+                            onSwitchDocument(Uri.parse(next.uri), next.name)
+                        }
+                    }
+                },
+                onNew = { tabPicker.launch(arrayOf("application/pdf")) }
+            )
+            CompositionLocalProvider(
+                LocalMeasureConfig provides MeasureConfig(
+                    kind = measureKind,
+                    dimensionKind = dimensionKind,
+                    calibration = calibration,
+                    unit = measureUnit,
+                    finishTick = measureFinishTick,
+                    onPoints = { measurePointCount = it },
+                    onCommit = { editor.add(it) },
+                    onCalibrate = { points ->
+                        val pageSize = pageSizes?.getOrNull(current) ?: (595f to 842f)
+                        val pagePoints = MeasureMath.toPagePoints(points, pageSize.first, pageSize.second)
+                        pendingCalibrationPt = if (pagePoints.size >= 2) {
+                            MeasureMath.distance(pagePoints[0], pagePoints[1])
+                        } else {
+                            0f
+                        }
+                        showCalibration = true
+                    },
+                    onStamp = { point ->
+                        pendingStampPoint = point
+                        showStampPicker = true
+                    }
+                )
+            ) {
         Box(
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
+                .weight(1f)
                 .clipToBounds()
                 .pinchToZoom { factor, pan ->
                     val next = (zoom * factor).coerceIn(1f, MAX_ZOOM)
@@ -648,6 +817,8 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                 }
             }
         }
+            }
+        }
     }
 
     if (showSignaturePicker) {
@@ -677,6 +848,98 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                 )
             }
         }
+    }
+
+    // ------------------------------------------------------------ v8a dialogs
+
+    if (showStampPicker) {
+        StampPickerDialog(
+            presets = stampLibrary.presets(),
+            custom = customStamps,
+            onPick = { stamp: StampItem ->
+                val point = pendingStampPoint
+                val pageIndex = current
+                if (point != null) {
+                    val size = pageSizes?.getOrNull(pageIndex) ?: (595f to 842f)
+                    val aspect = size.first / size.second.coerceAtLeast(1f)
+                    editor.add(Stamps.create(stamp, pageIndex, point, aspect))
+                    notify("Stamp placed.")
+                }
+                pendingStampPoint = null
+                showStampPicker = false
+                tool = AnnotateTool.SELECT
+            },
+            onCreate = { text, color ->
+                val saved = stampLibrary.add(StampItem(text = text, color = color))
+                customStamps = stampLibrary.custom()
+                val point = pendingStampPoint
+                if (point != null) {
+                    val size = pageSizes?.getOrNull(current) ?: (595f to 842f)
+                    editor.add(Stamps.create(saved, current, point, size.first / size.second.coerceAtLeast(1f)))
+                    pendingStampPoint = null
+                    showStampPicker = false
+                    tool = AnnotateTool.SELECT
+                }
+            },
+            onDeleteCustom = { stamp ->
+                stampLibrary.remove(stamp.id)
+                customStamps = stampLibrary.custom()
+            },
+            onDismiss = {
+                showStampPicker = false
+                pendingStampPoint = null
+                if (tool == AnnotateTool.STAMP) tool = AnnotateTool.SELECT
+            }
+        )
+    }
+
+    if (showCalibration) {
+        CalibrationDialog(
+            drawnLengthPt = pendingCalibrationPt ?: 0f,
+            initialUnit = measureUnit,
+            onApply = { result ->
+                calibration = result
+                measureUnit = result.unit
+                measureStore.save(uri.toString(), result)
+                showCalibration = false
+                pendingCalibrationPt = null
+                measureKind = MeasureKind.DISTANCE
+                notify("Scale saved: %s per point.".format(result.unitsPerPoint))
+            },
+            onDismiss = {
+                showCalibration = false
+                pendingCalibrationPt = null
+                measureKind = MeasureKind.DISTANCE
+            }
+        )
+    }
+
+    if (showBookmarks) {
+        AlertDialog(
+            onDismissRequest = { showBookmarks = false },
+            title = { Text("Bookmarks") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (bookmarkTree.isEmpty()) {
+                        Text("This document has no bookmarks.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    bookmarkTree.take(40).forEach { node ->
+                        Text(
+                            node.title + "  ·  p${node.pageIndex + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                goToPage(node.pageIndex)
+                                showBookmarks = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBookmarks = false; onOpenBookmarks() }) { Text("Manage") }
+            },
+            dismissButton = { TextButton(onClick = { showBookmarks = false }) { Text("Close") } }
+        )
     }
 
     // ------------------------------------------------------------ sheets & dialogs
@@ -734,7 +997,7 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     if (editing != null) {
         TextEditorDialog(
             annotation = editing,
-            showTypography = editing.type == AnnotationType.TEXT_BOX,
+            showTypography = editing.type == AnnotationType.TEXT_BOX || editing.type == AnnotationType.CALLOUT,
             recentColors = recentColors,
             onApply = { updated ->
                 editor.mutate(select = updated.id) { list -> list.map { if (it.id == updated.id) updated else it } }
@@ -884,6 +1147,7 @@ private fun PageAnnotationLayer(
     onMessage: (String) -> Unit
 ) {
     val pageAnnotations = editor.items.filter { it.pageIndex == index }
+    val config = LocalMeasureConfig.current
     AnnotationLayer(
         pageIndex = index,
         pageWidthPt = pageSize.first,
@@ -900,7 +1164,16 @@ private fun PageAnnotationLayer(
         onOpenNote = onOpenNote,
         onPlaceSignature = onPlaceSignature,
         onMessage = onMessage,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize(),
+        measureKind = config.kind,
+        dimensionKind = config.dimensionKind,
+        calibration = config.calibration,
+        measureUnit = config.unit,
+        measureFinishTick = config.finishTick,
+        onMeasurePoints = config.onPoints,
+        onMeasureCommit = config.onCommit,
+        onCalibrate = config.onCalibrate,
+        onPlaceStamp = config.onStamp
     )
 }
 

@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -88,6 +93,12 @@ fun CompareScreen(onBack: () -> Unit) {
     var showVisual by remember { mutableStateOf(false) }
     var pageIndex by remember { mutableIntStateOf(0) }
     var split by remember { mutableFloatStateOf(0.5f) }
+    // v8a: synced zoom and scroll for the visual diff.
+    var syncZoom by remember { mutableStateOf(true) }
+    var syncScroll by remember { mutableStateOf(true) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var offsetA by remember { mutableFloatStateOf(0f) }
+    var offsetB by remember { mutableFloatStateOf(0f) }
 
     val pickA = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { uriA = uri; result = null; message = "" }
@@ -197,7 +208,24 @@ fun CompareScreen(onBack: () -> Unit) {
                     pageCount = maxOf(current.aPages, current.bPages),
                     split = split,
                     onSplitChange = { split = it },
-                    onPageChange = { pageIndex = it.coerceIn(0, maxOf(current.aPages, current.bPages) - 1) }
+                    onPageChange = { pageIndex = it.coerceIn(0, maxOf(current.aPages, current.bPages) - 1) },
+                    zoom = zoom,
+                    onZoomChange = { zoom = it },
+                    syncZoom = syncZoom,
+                    onSyncZoomChange = { syncZoom = it },
+                    syncScroll = syncScroll,
+                    onSyncScrollChange = { syncScroll = it },
+                    offsetA = offsetA,
+                    offsetB = offsetB,
+                    onOffsetChange = { pane, value ->
+                        if (pane == 0) {
+                            offsetA = value
+                            if (syncScroll) offsetB = value
+                        } else {
+                            offsetB = value
+                            if (syncScroll) offsetA = value
+                        }
+                    }
                 )
             } else {
                 DiffList(current.lines, Modifier.weight(1f))
@@ -256,8 +284,18 @@ private fun VisualDiff(
     pageCount: Int,
     split: Float,
     onSplitChange: (Float) -> Unit,
-    onPageChange: (Int) -> Unit
+    onPageChange: (Int) -> Unit,
+    zoom: Float,
+    onZoomChange: (Float) -> Unit,
+    syncZoom: Boolean,
+    onSyncZoomChange: (Boolean) -> Unit,
+    syncScroll: Boolean,
+    onSyncScrollChange: (Boolean) -> Unit,
+    offsetA: Float,
+    offsetB: Float,
+    onOffsetChange: (Int, Float) -> Unit
 ) {
+    var sideBySide by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = { onPageChange(pageIndex - 1) }, enabled = pageIndex > 0) {
@@ -273,7 +311,62 @@ private fun VisualDiff(
             }
         }
 
-        Box(
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !sideBySide, onClick = { sideBySide = false }, label = { Text("Wipe") })
+            FilterChip(selected = sideBySide, onClick = { sideBySide = true }, label = { Text("Side by side") })
+        }
+
+        if (sideBySide) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(420.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                SyncedPage(
+                    uri = uriA,
+                    pageIndex = pageIndex,
+                    label = "PDF A",
+                    zoom = zoom,
+                    offset = offsetA,
+                    onOffsetChange = { onOffsetChange(0, it) },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                SyncedPage(
+                    uri = uriB,
+                    pageIndex = pageIndex,
+                    label = "PDF B",
+                    zoom = if (syncZoom) zoom else minOf(zoom, 1f),
+                    offset = offsetB,
+                    onOffsetChange = { onOffsetChange(1, it) },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = syncScroll,
+                    onClick = {
+                        onSyncScrollChange(!syncScroll)
+                        if (!syncScroll) onOffsetChange(1, offsetA)
+                    },
+                    label = { Text("Sync scroll") }
+                )
+                FilterChip(
+                    selected = syncZoom,
+                    onClick = { onSyncZoomChange(!syncZoom) },
+                    label = { Text("Sync zoom") }
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Zoom", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = zoom,
+                    onValueChange = onZoomChange,
+                    valueRange = 0.5f..3f,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        if (!sideBySide) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.707f)
@@ -308,8 +401,51 @@ private fun VisualDiff(
             }
         }
 
-        Text("Divider: ${(split * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
-        Slider(value = split, onValueChange = onSplitChange, valueRange = 0.02f..0.98f)
+        if (!sideBySide) {
+            Text("Divider: ${(split * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            Slider(value = split, onValueChange = onSplitChange, valueRange = 0.02f..0.98f)
+        }
+    }
+}
+
+/**
+ * One page of the synced side-by-side view: drag anywhere in the pane to scroll both panes, and
+ * the shared zoom comes from the parent. Both panes read the same offsets when sync is on.
+ */
+@Composable
+private fun SyncedPage(
+    uri: Uri?,
+    pageIndex: Int,
+    label: String,
+    zoom: Float,
+    offset: Float,
+    onOffsetChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+            .pointerInput(zoom) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    val height = size.height.toFloat().coerceAtLeast(1f)
+                    val step = dragAmount / (height * zoom)
+                    onOffsetChange((offset + step).coerceIn(0f, 1f))
+                }
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationY = -offset * size.height * zoom
+                }
+        ) {
+            DiffPage(uri, pageIndex, Modifier.fillMaxSize(), null, label)
+        }
     }
 }
 

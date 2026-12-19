@@ -447,3 +447,21 @@ Infeasible/deferred (plan): XLSX and PPTX conversions require Apache POI (large 
 ## Notes
 The in-app guide and `USER_GUIDE.md` use the same sections and steps, so a text fix can be copied to both.
 The screen filters sections by title, intro and step text, so a user can find a tool by name.
+
+## DocForge v8a — extraction, advanced annotations, power tools, input
+
+v8a adds the first half of v8:
+
+- **Extract** screen: images, layout-preserving text (TXT/MD/HTML), embedded fonts, attachments.
+- **Measure**: distance, area and angle with mm/cm/in/pt and a per-document calibration.
+- **Bookmarks**: full outline editor plus an auto table of contents.
+- **Annotations**: callouts, stamps, dimensions, 16 preset colours plus a custom `#RRGGBB` entry,
+  and an Annotation files screen (export JSON/XML, import, merge, highlight export).
+- **Power tools**: viewer tabs, split screen, synced compare view, regex/boolean/fuzzy search,
+  regex find and replace, PDF layers, three-way compare, library multi-select, merge in order,
+  split by bookmarks.
+- **Input**: stylus pressure and palm rejection, a full external-keyboard shortcut set, mouse
+  right-click menus, and a three-column Home in DeX / Chrome OS desktop mode.
+
+See `V8A_NOTES.md` for the implementation notes (calibration math, OCG read/write, search
+architecture, stylus handling) and for the honesty list of what is partial.

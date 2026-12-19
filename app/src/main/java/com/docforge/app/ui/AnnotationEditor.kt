@@ -24,15 +24,25 @@ enum class AnnotateTool(val label: String, val type: AnnotationType?) {
     LINE("Line", AnnotationType.LINE),
     ARROW("Arrow", AnnotationType.ARROW),
     SIGNATURE("Signature", AnnotationType.SIGNATURE),
-    REDACTION("Redaction", AnnotationType.REDACTION);
+    REDACTION("Redaction", AnnotationType.REDACTION),
+    CALLOUT("Callout", AnnotationType.CALLOUT),
+    STAMP("Stamp", AnnotationType.STAMP),
+    DIMENSION("Dimension", AnnotationType.DIMENSION),
+    MEASURE("Measure", AnnotationType.MEASURE);
 
     val isTextHugging: Boolean get() = type == AnnotationType.HIGHLIGHT || type == AnnotationType.UNDERLINE || type == AnnotationType.STRIKETHROUGH
-    val isShape: Boolean get() = type == AnnotationType.RECTANGLE || type == AnnotationType.ELLIPSE || type == AnnotationType.LINE || type == AnnotationType.ARROW
+    val isShape: Boolean get() = type == AnnotationType.RECTANGLE || type == AnnotationType.ELLIPSE ||
+        type == AnnotationType.LINE || type == AnnotationType.ARROW ||
+        type == AnnotationType.CALLOUT || type == AnnotationType.DIMENSION
+    val isCallout: Boolean get() = type == AnnotationType.CALLOUT
+    val isDimension: Boolean get() = type == AnnotationType.DIMENSION
+    val isStamp: Boolean get() = type == AnnotationType.STAMP
+    val isMeasure: Boolean get() = type == AnnotationType.MEASURE
     val isRedaction: Boolean get() = type == AnnotationType.REDACTION
     val isSignature: Boolean get() = type == AnnotationType.SIGNATURE
     val createsAnnotation: Boolean get() = type != null
     /** Tools that use the color/width option bar (signature comes from the library, redaction is always black). */
-    val hasStyleOptions: Boolean get() = type != null && !isSignature && !isRedaction
+    val hasStyleOptions: Boolean get() = type != null && !isSignature && !isRedaction && !isMeasure
 }
 
 /**

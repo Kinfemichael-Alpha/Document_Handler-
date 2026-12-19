@@ -117,6 +117,10 @@ object AnnotationFlattener {
             AnnotationType.LINE, AnnotationType.ARROW -> drawLineOrArrow(cs, geo, annotation)
             AnnotationType.SIGNATURE -> drawSignature(context, doc, cs, geo, annotation, fonts)
             AnnotationType.REDACTION -> drawRedaction(cs, geo, annotation)
+            AnnotationType.CALLOUT -> drawCallout(context, doc, cs, geo, annotation, fonts)
+            AnnotationType.STAMP -> drawStamp(context, doc, cs, geo, annotation, fonts)
+            AnnotationType.DIMENSION -> drawDimension(context, doc, cs, geo, annotation, fonts)
+            AnnotationType.MEASURE -> drawMeasure(context, doc, cs, geo, annotation, fonts)
         }
         cs.restoreGraphicsState()
     }
@@ -207,6 +211,195 @@ object AnnotationFlattener {
         cs.beginText()
         cs.setFont(font, size)
         cs.newLineAtOffset(left, bottom + height * 0.18f)
+        cs.showText(clean)
+        cs.endText()
+    }
+
+    /** Callout: filled rounded box plus a pointer line to its target point. */
+    private fun drawCallout(
+        context: Context,
+        doc: PDDocument,
+        cs: PDPageContentStream,
+        geo: Geometry,
+        a: Annotation,
+        fonts: MutableMap<String, PDType0Font>
+    ) {
+        val b = a.bounds
+        val r = geo.rect(b.x, b.y, b.right, b.bottom)
+        val target = a.points().firstOrNull() ?: NormPoint(b.x, b.bottom)
+        val t = geo.point(target.x, target.y)
+        val cx = r[0] + r[2] / 2f
+        val cy = r[1] + r[3] / 2f
+        val dx = t.first - cx
+        val dy = t.second - cy
+        val halfW = r[2] / 2f
+        val halfH = r[3] / 2f
+        val kx = if (abs(dx) > 0.01f) halfW / abs(dx) else Float.MAX_VALUE
+        val ky = if (abs(dy) > 0.01f) halfH / abs(dy) else Float.MAX_VALUE
+        val k = minOf(kx, ky, 1f)
+        // Pointer line first so the box covers its start.
+        cs.setStroke(color(a.style.color))
+        cs.setLineWidth(a.style.strokeWidth.coerceAtLeast(0.5f))
+        cs.moveTo(cx + dx * k, cy + dy * k)
+        cs.lineTo(t.first, t.second)
+        cs.stroke()
+        cs.setFill(color(a.style.fillColor ?: "#FFFFFF"))
+        cs.addRect(r[0], r[1], r[2], r[3])
+        cs.fillAndStroke()
+        val text = a.content.trim()
+        if (text.isEmpty()) return
+        val font = fontFor(context, doc, fonts, a.style.fontFamily, a.style.bold, a.style.italic)
+        val size = a.style.fontSize.coerceAtLeast(6f)
+        val lines = wrapText(sanitize(text, font), font, size, (r[2] - 8f).coerceAtLeast(12f))
+        cs.setFill(color(a.style.color))
+        var baseline = r[1] + r[3] - size
+        lines.forEach { line ->
+            cs.beginText()
+            cs.setFont(font, size)
+            cs.newLineAtOffset(r[0] + 4f, baseline)
+            cs.showText(line)
+            cs.endText()
+            baseline -= size * 1.2f
+        }
+    }
+
+    /** Stamp: bold seal-style text in a box, already rotated by the generic rotation step. */
+    private fun drawStamp(
+        context: Context,
+        doc: PDDocument,
+        cs: PDPageContentStream,
+        geo: Geometry,
+        a: Annotation,
+        fonts: MutableMap<String, PDType0Font>
+    ) {
+        val b = a.bounds
+        val r = geo.rect(b.x, b.y, b.right, b.bottom)
+        val text = a.content.trim()
+        if (text.isEmpty()) return
+        val font = runCatching { fontFor(context, doc, fonts, FontCatalog.DEFAULT, true, false) }
+            .getOrElse { fontFor(context, doc, fonts, FontCatalog.DEFAULT, false, false) }
+        val clean = sanitize(text, font)
+        if (clean.isBlank()) return
+        val widthAtOne = runCatching { font.getStringWidth(clean) / 1000f }.getOrDefault(1f).coerceAtLeast(0.01f)
+        val size = minOf((r[2] - 10f) / widthAtOne, (r[3] - 8f) * 0.72f).coerceAtLeast(5f)
+        val textWidth = widthAtOne * size
+        cs.setStroke(color(a.style.color))
+        cs.setLineWidth(a.style.strokeWidth.coerceAtLeast(1f))
+        if (a.metadata.optBoolean("border", true)) {
+            cs.addRect(r[0], r[1], r[2], r[3])
+            cs.stroke()
+            cs.setLineWidth(a.style.strokeWidth.coerceAtLeast(1f) * 0.5f)
+            cs.addRect(r[0] + 3f, r[1] + 3f, (r[2] - 6f).coerceAtLeast(1f), (r[3] - 6f).coerceAtLeast(1f))
+            cs.stroke()
+        }
+        cs.setFill(color(a.style.color))
+        cs.beginText()
+        cs.setFont(font, size)
+        cs.newLineAtOffset(r[0] + (r[2] - textWidth) / 2f, r[1] + r[3] / 2f - size * 0.34f)
+        cs.showText(clean)
+        cs.endText()
+    }
+
+    /** Dimension line with extension lines, arrowheads and its measured value. */
+    private fun drawDimension(
+        context: Context,
+        doc: PDDocument,
+        cs: PDPageContentStream,
+        geo: Geometry,
+        a: Annotation,
+        fonts: MutableMap<String, PDType0Font>
+    ) {
+        val pts = a.points()
+        if (pts.size < 2) return
+        val start = geo.point(pts[0].x, pts[0].y)
+        val end = geo.point(pts[1].x, pts[1].y)
+        val stroke = a.style.strokeWidth.coerceAtLeast(0.7f)
+        cs.setStroke(color(a.style.color))
+        cs.setLineWidth(stroke)
+        // Extension lines are perpendicular caps at both ends.
+        val angle = atan2((end.second - start.second).toDouble(), (end.first - start.first).toDouble())
+        val ext = 8f
+        val ex = cos(angle + Math.PI / 2).toFloat() * ext
+        val ey = sin(angle + Math.PI / 2).toFloat() * ext
+        cs.moveTo(start.first - ex, start.second - ey)
+        cs.lineTo(start.first + ex, start.second + ey)
+        cs.moveTo(end.first - ex, end.second - ey)
+        cs.lineTo(end.first + ex, end.second + ey)
+        cs.stroke()
+        cs.moveTo(start.first, start.second)
+        cs.lineTo(end.first, end.second)
+        cs.stroke()
+        val head = 6f + stroke * 2f
+        val spread = Math.toRadians(22.0)
+        listOf(start to angle, end to angle + Math.PI).forEach { (point, dir) ->
+            val x1 = point.first + head * cos(dir - spread).toFloat()
+            val y1 = point.second + head * sin(dir - spread).toFloat()
+            val x2 = point.first + head * cos(dir + spread).toFloat()
+            val y2 = point.second + head * sin(dir + spread).toFloat()
+            cs.moveTo(x1, y1)
+            cs.lineTo(point.first, point.second)
+            cs.lineTo(x2, y2)
+            cs.stroke()
+        }
+        val label = a.metaString(Annotation.META_VALUE)
+        if (label.isBlank()) return
+        val font = fontFor(context, doc, fonts, FontCatalog.DEFAULT, false, false)
+        val clean = sanitize(label, font)
+        if (clean.isBlank()) return
+        val size = a.style.fontSize.coerceIn(6f, 24f)
+        val textWidth = runCatching { font.getStringWidth(clean) / 1000f * size }.getOrDefault(0f)
+        cs.setFill(color(a.style.color))
+        cs.beginText()
+        cs.setFont(font, size)
+        cs.newLineAtOffset(
+            (start.first + end.first) / 2f - textWidth / 2f,
+            (start.second + end.second) / 2f + 4f
+        )
+        cs.showText(clean)
+        cs.endText()
+    }
+
+    /** Measurement: polygon or path plus its value label. */
+    private fun drawMeasure(
+        context: Context,
+        doc: PDDocument,
+        cs: PDPageContentStream,
+        geo: Geometry,
+        a: Annotation,
+        fonts: MutableMap<String, PDType0Font>
+    ) {
+        val pts = a.points()
+        if (pts.size < 2) return
+        val kind = a.metaString(Annotation.META_MEASURE_KIND, "distance")
+        val page = pts.map { geo.point(it.x, it.y) }
+        cs.setStroke(color(a.style.color))
+        cs.setLineWidth(a.style.strokeWidth.coerceAtLeast(0.7f))
+        if (kind == "area" && page.size >= 3) {
+            cs.setFill(color(a.style.color))
+            cs.moveTo(page[0].first, page[0].second)
+            page.drop(1).forEach { cs.lineTo(it.first, it.second) }
+            cs.closePath()
+            cs.fillAndStroke()
+        } else {
+            cs.moveTo(page[0].first, page[0].second)
+            page.drop(1).forEach { cs.lineTo(it.first, it.second) }
+            cs.stroke()
+        }
+        // Small squares at every measured point, so the geometry stays readable when printed.
+        page.forEach { p ->
+            cs.addRect(p.first - 1.5f, p.second - 1.5f, 3f, 3f)
+            cs.stroke()
+        }
+        val label = a.metaString(Annotation.META_VALUE)
+        if (label.isBlank()) return
+        val font = fontFor(context, doc, fonts, FontCatalog.DEFAULT, false, false)
+        val clean = sanitize(label, font)
+        if (clean.isBlank()) return
+        val size = a.style.fontSize.coerceIn(6f, 24f)
+        cs.setFill(color(a.style.color))
+        cs.beginText()
+        cs.setFont(font, size)
+        cs.newLineAtOffset(page.last().first + 4f, page.last().second + 4f)
         cs.showText(clean)
         cs.endText()
     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,15 +24,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.docforge.app.pdf.AdvancedSearch
 import com.docforge.app.pdf.SearchHit
-import com.docforge.app.pdf.SearchTools
+import com.docforge.app.pdf.SearchMode
 import com.docforge.app.pdf.TextSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * Search across the whole document. The text comes from the OCR sidecar when it exists (so
- * scanned pages are searchable), otherwise from the PDF text layer. Results jump to their page.
+ * scanned pages are searchable), otherwise from the PDF text layer. Four modes share one box:
+ * plain text, regex, boolean (AND / OR / NOT / "phrase") and fuzzy (edit distance 1–2).
  */
 @Composable
 fun TextSearchDialog(
@@ -41,16 +44,19 @@ fun TextSearchDialog(
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf(SearchMode.LITERAL) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(query) {
-        if (pages == null || query.trim().length < 2) {
+    LaunchedEffect(query, mode, pages) {
+        error = AdvancedSearch.validate(query, mode)
+        if (pages == null || error != null) {
             hits = emptyList()
             return@LaunchedEffect
         }
         searching = true
-        hits = withContext(Dispatchers.Default) { SearchTools.search(pages, query) }
+        hits = withContext(Dispatchers.Default) { AdvancedSearch.search(pages, query, mode) }
         searching = false
     }
 
@@ -73,11 +79,24 @@ fun TextSearchDialog(
                     onValueChange = { query = it },
                     label = { Text("Find text") },
                     singleLine = true,
+                    isError = error != null && query.isNotEmpty(),
+                    supportingText = {
+                        Text(error ?: mode.hint, style = MaterialTheme.typography.labelSmall)
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SearchMode.entries.forEach { option ->
+                        FilterChip(
+                            selected = mode == option,
+                            onClick = { mode = option },
+                            label = { Text(option.label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
                 val stateText = when {
                     pages == null -> "Reading document text…"
-                    query.trim().length < 2 -> "Type at least two letters."
+                    error != null -> "Fix the query to search."
                     searching -> "Searching…"
                     hits.isEmpty() -> "No matches."
                     else -> "${hits.size} match(es)"
