@@ -430,6 +430,103 @@ object ConversionTools {
             .trim()
     }
 
+    // ------------------------------------------------------------ v6 conversions
+
+    /** EPUB to PDF: extract chapters and render as a structured document. */
+    suspend fun epubToPdf(context: Context, source: Uri, pageSize: PageSizeOption, output: Uri): Int {
+        val temp = java.io.File(context.cacheDir, "epub_${System.nanoTime()}.epub")
+        try {
+            context.contentResolver.openInputStream(source)?.use { input -> temp.outputStream().use { out -> input.copyTo(out) } }
+                ?: error("Cannot open the EPUB file")
+            val blocks = ArrayList<TextBlockSpec>()
+            var chapters = 0
+            java.util.zip.ZipFile(temp).use { zip ->
+                val containerXml = zip.getInputStream(zip.getEntry("META-INF/container.xml")).use { it.readBytes().toString(Charsets.UTF_8) }
+                val rootPath = parseContainer(containerXml) ?: error("Missing package")
+                val baseDir = rootPath.substringBeforeLast('/', "")
+                val opfXml = zip.getInputStream(zip.getEntry(rootPath)).use { it.readBytes().toString(Charsets.UTF_8) }
+                val info = parsePackage(opfXml)
+                info.spine.forEach { idRef ->
+                    val href = info.manifest[idRef] ?: return@forEach
+                    val path = joinPath(baseDir, href)
+                    val entry = zip.getEntry(path) ?: zip.getEntry(path.substringAfterLast('/')) ?: return@forEach
+                    val html = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+                    val plain = htmlToPlainText(html)
+                    if (plain.isNotBlank()) {
+                        blocks += TextBlockSpec.heading(plain.lines().firstOrNull()?.take(80) ?: "Chapter")
+                        blocks += TextBlockSpec.paragraph(plain)
+                        chapters++
+                    }
+                }
+            }
+            if (blocks.isEmpty()) blocks += TextBlockSpec.paragraph(" ")
+            PDDocument().use { doc ->
+                TextPdfWriter.write(doc, blocks, pageSize.rect)
+                PdfIo.saveToUri(context, doc, output, "epub")
+                return doc.numberOfPages
+            }
+        } finally { temp.delete() }
+    }
+
+    /** SVG to PDF via the WebView print pipeline (inline SVG in HTML). */
+    suspend fun svgToPdf(context: Context, source: Uri, output: Uri): Int {
+        val svg = context.contentResolver.openInputStream(source)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("Cannot open SVG")
+        val html = "<!DOCTYPE html><html><body style=\"margin:0\">$svg</body></html>"
+        return HtmlPdf.convert(context, html, output)
+    }
+
+    /** Pretty-print JSON as a code-style PDF. */
+    fun jsonToPdf(context: Context, json: String, pageSize: PageSizeOption, output: Uri): Int {
+        val pretty = runCatching { org.json.JSONObject(json).toString(2) }.getOrElse { runCatching { org.json.JSONArray(json).toString(2) }.getOrDefault(json) }
+        val blocks = pretty.lines().map { TextBlockSpec.code(it) }
+        PDDocument().use { doc ->
+            TextPdfWriter.write(doc, blocks.ifEmpty { listOf(TextBlockSpec.paragraph(" ")) }, pageSize.rect)
+            PdfIo.saveToUri(context, doc, output, "json")
+            return doc.numberOfPages
+        }
+    }
+
+    /** Extract PDF structure to a JSON string. */
+    fun pdfToJson(context: Context, source: Uri): String {
+        val pages = extractStructure(context, source)
+        val arr = org.json.JSONArray()
+        pages.forEach { p ->
+            val o = org.json.JSONObject()
+            o.put("page", p.pageIndex + 1)
+            val b = org.json.JSONArray()
+            p.blocks.forEach { blk -> b.put(org.json.JSONObject().put("type", blk.kind.name.lowercase()).put("text", blk.text)) }
+            o.put("blocks", b)
+            arr.put(o)
+        }
+        return arr.toString(2)
+    }
+
+    /** Wrap each PDF page render as an SVG file (page image embedded as base64). */
+    fun pdfToSvg(context: Context, source: Uri, folder: Uri, baseName: String): Int {
+        val dir = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, folder) ?: error("Invalid folder")
+        val pfd = context.contentResolver.openFileDescriptor(source, "r") ?: error("Cannot open PDF")
+        var written = 0
+        try {
+            android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                for (i in 0 until renderer.pageCount) {
+                    val page = renderer.openPage(i)
+                    val bmp = android.graphics.Bitmap.createBitmap(page.width, page.height, android.graphics.Bitmap.Config.ARGB_8888)
+                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    page.close()
+                    val baos = java.io.ByteArrayOutputStream()
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, baos)
+                    bmp.recycle()
+                    val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                    val svg = """<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${page.width}" height="${page.height}"><image href="data:image/png;base64,$b64" width="${page.width}" height="${page.height}"/></svg>"""
+                    val f = dir.createFile("image/svg+xml", "${baseName}_page_${i + 1}.svg") ?: continue
+                    context.contentResolver.openOutputStream(f.uri)?.use { it.write(svg.toByteArray()) }
+                    written++
+                }
+            }
+        } finally { pfd.close() }
+        return written
+    }
+
     // ------------------------------------------------------------ shared helpers
 
     fun writeBytes(context: Context, output: Uri, bytes: ByteArray) {

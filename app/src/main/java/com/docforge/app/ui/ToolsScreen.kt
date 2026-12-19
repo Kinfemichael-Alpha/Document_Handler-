@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,6 +61,8 @@ fun ToolsScreen(
     val status by vm.status.collectAsState()
 
     var pendingMerge by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var showPalette by remember { mutableStateOf(false) }
+    var showShortcuts by remember { mutableStateOf(false) }
     var pendingSplit by remember { mutableStateOf<Uri?>(null) }
 
     val createMerged = rememberLauncherForActivityResult(
@@ -118,6 +121,10 @@ fun ToolsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { showPalette = true }) { Text("Command palette") }
+                Button(onClick = { showShortcuts = true }) { Text("Shortcuts") }
+            }
             tools.chunked(2).forEach { rowTools ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -139,6 +146,13 @@ fun ToolsScreen(
                 Text(status, style = MaterialTheme.typography.bodyMedium)
             }
         }
+        if (showPalette) {
+            CommandPalette(
+                actions = tools.map { it.title to { openTool(it) } },
+                onDismiss = { showPalette = false }
+            )
+        }
+        if (showShortcuts) ShortcutsHelp { showShortcuts = false }
     }
 }
 

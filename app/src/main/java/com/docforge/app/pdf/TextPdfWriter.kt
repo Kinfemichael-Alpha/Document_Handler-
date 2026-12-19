@@ -31,6 +31,10 @@ data class TextBlockSpec(
     companion object {
         /** Plain paragraph helper. */
         fun paragraph(text: String): TextBlockSpec = TextBlockSpec(listOf(TextRunSpec(text)))
+        /** Heading helper (larger, bold). */
+        fun heading(text: String): TextBlockSpec = TextBlockSpec(listOf(TextRunSpec(text, bold = true)), size = 14f, spaceBefore = 10f)
+        /** Code line helper (monospace). */
+        fun code(text: String): TextBlockSpec = TextBlockSpec(listOf(TextRunSpec(text, code = true)), size = 9f)
     }
 }
 

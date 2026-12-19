@@ -44,6 +44,26 @@ class AppSettings(context: Context) {
     var speechRate: Float
         get() = prefs.getFloat(KEY_SPEECH_RATE, 1f).coerceIn(0.5f, 2f)
         set(value) = prefs.edit().putFloat(KEY_SPEECH_RATE, value.coerceIn(0.5f, 2f)).apply()
+    var speechPitch: Float
+        get() = prefs.getFloat(KEY_SPEECH_PITCH, 1f).coerceIn(0.5f, 2f)
+        set(value) = prefs.edit().putFloat(KEY_SPEECH_PITCH, value.coerceIn(0.5f, 2f)).apply()
+    var speechVoice: String
+        get() = prefs.getString(KEY_SPEECH_VOICE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_SPEECH_VOICE, value).apply()
+
+    // v6 accessibility settings
+    var highContrast: Boolean
+        get() = prefs.getBoolean(KEY_HIGH_CONTRAST, false)
+        set(value) = prefs.edit().putBoolean(KEY_HIGH_CONTRAST, value).apply()
+    var dyslexiaFont: Boolean
+        get() = prefs.getBoolean(KEY_DYSLEXIA, false)
+        set(value) = prefs.edit().putBoolean(KEY_DYSLEXIA, value).apply()
+    var textScale: Float
+        get() = prefs.getFloat(KEY_TEXT_SCALE, 1f).coerceIn(0.85f, 1.5f)
+        set(value) = prefs.edit().putFloat(KEY_TEXT_SCALE, value.coerceIn(0.85f, 1.5f)).apply()
+    var colorBlindMode: String
+        get() = prefs.getString(KEY_COLOR_BLIND, "none") ?: "none"
+        set(value) = prefs.edit().putString(KEY_COLOR_BLIND, value).apply()
 
     fun recentColors(): List<String> =
         prefs.getString(KEY_RECENT_COLORS, null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
@@ -94,7 +114,13 @@ class AppSettings(context: Context) {
         const val KEY_TOOL_ORDER = "tool_order"
         const val KEY_PINNED = "pinned_tools"
         const val KEY_SPEECH_RATE = "speech_rate"
+        const val KEY_SPEECH_PITCH = "speech_pitch"
+        const val KEY_SPEECH_VOICE = "speech_voice"
         const val KEY_WATERMARK = "saved_watermark"
+        const val KEY_HIGH_CONTRAST = "high_contrast"
+        const val KEY_DYSLEXIA = "dyslexia_font"
+        const val KEY_TEXT_SCALE = "text_scale"
+        const val KEY_COLOR_BLIND = "color_blind"
         const val MAX_RECENT_COLORS = 8
         const val MAX_PINNED = 3
     }

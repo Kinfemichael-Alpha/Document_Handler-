@@ -113,7 +113,10 @@ object TemplateLibrary {
         BuiltIn("invoice", "Invoice") { doc -> invoice(doc) },
         BuiltIn("receipt", "Receipt") { doc -> receipt(doc) },
         BuiltIn("todo", "To-do list") { doc -> todo(doc) },
-        BuiltIn("cover", "Cover page") { doc -> cover(doc) }
+        BuiltIn("cover", "Cover page") { doc -> cover(doc) },
+        BuiltIn("certificate", "Certificate") { doc -> certificate(doc) },
+        BuiltIn("resume_simple", "Resume (simple)") { doc -> resumeSimple(doc) },
+        BuiltIn("resume_two", "Resume (two column)") { doc -> resumeTwo(doc) }
     )
 
     private fun directory(context: Context): File =
@@ -330,6 +333,76 @@ object TemplateLibrary {
             textCentered(cs, PDType1Font.HELVETICA, 11f, centerX, size.height * 0.5f, "Subtitle", 0.55f)
             textCentered(cs, PDType1Font.HELVETICA, 10f, centerX, size.height * 0.3f, "Author", 0.4f)
             textCentered(cs, PDType1Font.HELVETICA, 10f, centerX, size.height * 0.26f, "Date", 0.4f)
+        }
+    }
+
+    private fun certificate(doc: PDDocument) {
+        val size = PDRectangle(PDRectangle.A4.height, PDRectangle.A4.width)
+        val page = PDPage(size)
+        doc.addPage(page)
+        val cx = size.width / 2f
+        PDPageContentStream(doc, page).use { cs ->
+            cs.setStrokingColor(0.6f, 0.5f, 0.2f); cs.setLineWidth(3f)
+            cs.addRect(40f, 40f, size.width - 80f, size.height - 80f); cs.stroke()
+            textCentered(cs, PDType1Font.HELVETICA_BOLD, 30f, cx, size.height - 120f, "CERTIFICATE", 0.3f)
+            textCentered(cs, PDType1Font.HELVETICA, 14f, cx, size.height - 160f, "of Achievement", 0.45f)
+            textCentered(cs, PDType1Font.HELVETICA, 12f, cx, size.height - 230f, "This is to certify that", 0.4f)
+            rule(cs, size.width * 0.25f, size.height - 260f, size.width * 0.75f, size.height - 260f, 0.4f, 1f)
+            textCentered(cs, PDType1Font.HELVETICA_BOLD, 20f, cx, size.height - 300f, "[Name]", 0.2f)
+            textCentered(cs, PDType1Font.HELVETICA, 12f, cx, size.height - 340f, "has successfully completed", 0.4f)
+            rule(cs, size.width * 0.3f, size.height - 370f, size.width * 0.7f, size.height - 370f, 0.4f, 1f)
+            textCentered(cs, PDType1Font.HELVETICA, 11f, cx, size.height - 420f, "Date: __________     Signature: __________", 0.4f)
+        }
+    }
+
+    private fun resumeSimple(doc: PDDocument) {
+        val size = PDRectangle.A4
+        val page = PDPage(size)
+        doc.addPage(page)
+        PDPageContentStream(doc, page).use { cs ->
+            var y = size.height - MARGIN
+            text(cs, PDType1Font.HELVETICA_BOLD, 22f, MARGIN, y, "Your Name", 0f)
+            y -= 18f
+            text(cs, PDType1Font.HELVETICA, 10f, MARGIN, y, "City, Country · email · phone · linkedin", 0.4f)
+            y -= 24f
+            listOf("Summary", "Experience", "Education", "Skills").forEach { sec ->
+                text(cs, PDType1Font.HELVETICA_BOLD, 13f, MARGIN, y, sec, 0.15f)
+                y -= 6f
+                rule(cs, MARGIN, y, size.width - MARGIN, y, 0.3f, 1f)
+                y -= 16f
+                repeat(3) { rule(cs, MARGIN, y, size.width - MARGIN, y, 0.82f, 0.6f); y -= 16f }
+                y -= 8f
+            }
+        }
+    }
+
+    private fun resumeTwo(doc: PDDocument) {
+        val size = PDRectangle.A4
+        val page = PDPage(size)
+        doc.addPage(page)
+        PDPageContentStream(doc, page).use { cs ->
+            val split = size.width * 0.33f
+            cs.setNonStrokingColor(0.92f, 0.92f, 0.92f)
+            cs.addRect(0f, 0f, split, size.height); cs.fill()
+            var y = size.height - MARGIN
+            text(cs, PDType1Font.HELVETICA_BOLD, 16f, 16f, y, "Your Name", 0.1f)
+            y -= 20f
+            text(cs, PDType1Font.HELVETICA, 9f, 16f, y, "Contact", 0.35f)
+            y -= 14f
+            text(cs, PDType1Font.HELVETICA, 9f, 16f, y, "email", 0.4f); y -= 12f
+            text(cs, PDType1Font.HELVETICA, 9f, 16f, y, "phone", 0.4f); y -= 12f
+            text(cs, PDType1Font.HELVETICA, 9f, 16f, y, "city", 0.4f)
+            var y2 = size.height - MARGIN
+            text(cs, PDType1Font.HELVETICA_BOLD, 20f, split + 16f, y2, "Resume", 0.1f)
+            y2 -= 24f
+            listOf("Summary", "Experience", "Education").forEach { sec ->
+                text(cs, PDType1Font.HELVETICA_BOLD, 12f, split + 16f, y2, sec, 0.2f)
+                y2 -= 6f
+                rule(cs, split + 16f, y2, size.width - MARGIN, y2, 0.3f, 1f)
+                y2 -= 16f
+                repeat(3) { rule(cs, split + 16f, y2, size.width - MARGIN, y2, 0.85f, 0.6f); y2 -= 16f }
+                y2 -= 6f
+            }
         }
     }
 

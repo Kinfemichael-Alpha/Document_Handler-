@@ -38,6 +38,19 @@ object Routes {
     const val BATCH = "batch"
     const val TEMPLATES = "templates"
     const val CUSTOMIZE = "customize"
+    const val FORMS = "forms"
+    const val FORM_FILL = "formfill"
+    const val FORM_BUILD = "formbuild"
+    const val DIGITAL_SIG = "digitalsig"
+    const val DOC_EDITOR = "doceditor"
+    const val TABLES = "tables"
+    const val FINDREPLACE = "findreplace"
+    const val LIBRARY = "library"
+    const val PRINT = "print"
+    const val SECURITY = "security"
+    const val ACCESSIBILITY = "accessibility"
+    const val AUTOMATION = "automation"
+    const val BARCODE = "barcode"
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
 
@@ -131,6 +144,18 @@ fun DocForgeNav(
                 )
             }
             composable(Routes.CUSTOMIZE) { CustomizeScreen { nav.popBackStack() } }
+            composable(Routes.FORM_FILL) { FormFillScreen { nav.popBackStack() } }
+            composable(Routes.FORM_BUILD) { FormBuilderScreen { nav.popBackStack() } }
+            composable(Routes.DIGITAL_SIG) { DigitalSignatureScreen { nav.popBackStack() } }
+            composable(Routes.DOC_EDITOR) { DocumentEditorScreen { nav.popBackStack() } }
+            composable(Routes.TABLES) { TableScreen { nav.popBackStack() } }
+            composable(Routes.FINDREPLACE) { FindReplaceScreen { nav.popBackStack() } }
+            composable(Routes.LIBRARY) { LibraryScreen { nav.popBackStack() } }
+            composable(Routes.PRINT) { PrintScreen { nav.popBackStack() } }
+            composable(Routes.SECURITY) { SecurityScreen { nav.popBackStack() } }
+            composable(Routes.ACCESSIBILITY) { AccessibilityScreen { nav.popBackStack() } }
+            composable(Routes.AUTOMATION) { AutomationScreen { nav.popBackStack() } }
+            composable(Routes.BARCODE) { BarcodeScreen { nav.popBackStack() } }
             composable(
                 Routes.VIEWER,
                 arguments = listOf(

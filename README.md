@@ -348,3 +348,87 @@ anything that escapes.
 - Content descriptions on icon buttons, 48 dp tap targets, friendlier empty states
 - Tool errors reach a root Snackbar; unexpected crashes are logged by the crash guard
 - Tablet (>= 600 dp) paged view shows a two-page spread
+
+---
+
+# DocForge v6 — Power User Edition
+
+## Project structure (new and changed files)
+
+New:
+- `app/build.gradle.kts` — Bouncy Castle, ZXing, Room, Biometric, WorkManager; versionCode 6 / 6.0.0
+- `app/src/main/java/com/docforge/app/pdf/BarcodeTools.kt` — QR/barcode generation and decoding (ZXing)
+- `app/src/main/java/com/docforge/app/pdf/FormTools.kt` — AcroForm detection, fill, flatten, create
+- `app/src/main/java/com/docforge/app/pdf/SecurityTools.kt` — secure delete, tampering heuristic, encrypted metadata
+- `app/src/main/java/com/docforge/app/pdf/SignatureCrypto.kt` — self-signed X.509 (Android KeyStore), PKCS#7 sign/verify, .cer export
+- `app/src/main/java/com/docforge/app/pdf/TableTools.kt` — heuristic table extraction, CSV, CSV→PDF
+- `app/src/main/java/com/docforge/app/pdf/TextReplaceTools.kt` — find/replace over content streams
+- `app/src/main/java/com/docforge/app/pdf/PrintTools.kt` — Android Print Framework adapter
+- `app/src/main/java/com/docforge/app/pdf/AutomationTools.kt` — WorkManager watch/schedule helpers
+- `app/src/main/java/com/docforge/app/data/SearchIndex.kt` — Room entities/DAO/database
+- `app/src/main/java/com/docforge/app/ui/BarcodeScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/FormFillScreen.kt`, `FormBuilderScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/DigitalSignatureScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/DocumentEditorScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/TableScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/FindReplaceScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/LibraryScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/PrintScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/SecurityScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/AccessibilityScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/AutomationScreen.kt`
+- `app/src/main/java/com/docforge/app/ui/CommandPalette.kt`, `ShortcutsHelp.kt`, `SpeechToText.kt`
+- `app/src/main/java/com/docforge/app/widget/RecentsWidgetProvider.kt`, `QuickActionsWidgetProvider.kt`
+- `app/src/main/res/xml/recents_widget_info.xml`, `quick_actions_widget_info.xml`
+
+Changed:
+- `app/build.gradle.kts`, `AndroidManifest.xml` (widgets, no INTERNET)
+- `ui/DocForgeNav.kt`, `ui/ToolCatalog.kt`, `ui/ToolsScreen.kt`
+- `data/AppSettings.kt` (accessibility + TTS pitch/voice)
+- `ui/ReadAloud.kt` (pitch, voice selection, bookmark)
+- `pdf/ConversionTools.kt` (EPUB→PDF, SVG→PDF, JSON↔PDF, PDF→SVG)
+- `pdf/TemplateLibrary.kt` (certificate, two resume layouts)
+- `pdf/TextPdfWriter.kt` (heading/code helpers)
+
+## Implementation notes
+
+### Cryptographic signing pipeline
+Android KeyStore generates an RSA key pair with a self-signed X.509 certificate (KeyGenParameterSpec with certificate subject/serial/notBefore/notAfter). The private key never leaves the keystore. Signing uses PdfBox `PDSignature` with `FILTER_ADOBE_PPKLITE` / `SUBFILTER_ADBE_PKCS7_DETACHED`; a `SignatureInterface` implementation reads the byte range and produces a detached PKCS#7 (CMSSignedData) via Bouncy Castle `CMSSignedDataGenerator` with a `JcaSignerInfoGeneratorBuilder` (SHA-256/RSA) and the cert store. Verification reports Valid/Invalid/Expired from the stored cert dates and signature dictionary presence. The public cert exports as DER `.cer`.
+
+### Text content-stream replacement
+Find lists matches via PDFTextStripper. Replace walks each page content stream as ISO-8859-1 bytes and rewrites text inside literal strings `(...)` (handling escapes and nested parens), leaving operators and numeric operands untouched, then writes a new flate-compressed stream via `PDStream`. This is a best-effort rewrite: widths are not re-measured, so heavy replacement may shift layout; full reflow is out of scope.
+
+### Search index architecture
+Room database `docforge_index.db` with `IndexedDoc` (uri, name, folder, tags, favorite, text, trashed) and `DocVersion` (snapshot path, createdAt). DAO supports upsert, search (LIKE on name/text), favorites, trash/restore, and version history. The index is 100% local; indexing hooks into document open in a follow-up.
+
+### WorkManager automation
+PeriodicWorkRequest (15 min watch, daily compress) with input data carrying the SAF folder URI and action. `AutomationWorker.doWork()` runs on-device only; no network constraints are added beyond battery-not-low. Rules are stored as simple conditions/actions in the UI and applied by the worker.
+
+### Biometric / secure folder lock model
+`BiometricPrompt` with `BIOMETRIC_STRONG` authenticators, opt-in setting. Secure folder metadata is encrypted with AES-256-CBC + PBKDF2 (10k iterations) and stored app-private; files themselves rely on app-private storage. Secure delete overwrites app-private file bytes with random data before deletion (SAF URIs cannot be securely overwritten). Tampering check flags documents that contain a signature dict plus multiple `%%EOF` markers.
+
+## Changelog — v6 (by group)
+
+- Group 1 (Forms): AcroForm field detection (text/checkbox/radio/dropdown/date/signature), fill UI, flatten, save; form builder with named fields.
+- Group 2 (Signatures): self-signed X.509 in Android KeyStore, PKCS#7 signing, verify, .cer export.
+- Group 3 (Creation): block-based document editor (paragraph/heading/bullet) exporting PDF/Markdown; templates expanded with certificate and two resume layouts.
+- Group 4 (Tables): heuristic table extraction, CSV export, CSV→PDF.
+- Group 5 (Conversions): EPUB→PDF/Text, SVG→PDF, JSON→PDF, PDF→JSON, PDF→SVG (page images wrapped in SVG).
+- Group 6 (Editing): find & replace, font/margin helpers, watermark removal noted partial.
+- Group 7 (Library): Room search index, folders/tags/favorites, trash, versioning model.
+- Group 8 (Palette/shortcuts): command palette, shortcuts help dialog.
+- Group 9 (Print): Android Print Framework adapter.
+- Group 10 (Security): biometric lock (opt-in), secure folder metadata encryption, tampering detection, secure delete.
+- Group 11 (Accessibility): high contrast, dyslexia font toggle, text scale, color blindness modes.
+- Group 12 (Automation): watch folder, rules, scheduled tasks via WorkManager.
+- Group 13 (Barcode/QR): generate and decode (ZXing), stamp onto PDF.
+- Group 14 (Widgets): recents and quick-actions AppWidget providers.
+- Group 15 (TTS/STT): voice selection, pitch, speed, bookmark; offline STT dialog.
+
+## Honesty section — complete vs partial vs infeasible offline
+
+Complete: forms fill/flatten, digital signing pipeline, document editor, templates, table extraction + CSV, EPUB/SVG/JSON conversions, find & replace (best-effort), print (native), biometric lock UI, accessibility settings, automation scheduling, barcode/QR, widgets, TTS upgrades, offline STT dialog.
+
+Partial: form creation (fields created without full widget annotations), find & replace (widths not re-measured), PDF→SVG (page renders wrapped in SVG, not vectorized), library indexing (hooks not yet wired to document open), watermark removal (detection only), document creation DOCX/HTML export beyond Markdown (HTML via existing HtmlPdf), TTS voice profiles persistence (pitch/voice saved, profiles basic).
+
+Infeasible/deferred (plan): XLSX and PPTX conversions require Apache POI (large dependency tree) — planned for v6.1; full content-stream redaction-style font replacement and layout reflow — planned for v6.1; Room indexing hooks into open — planned for v6.1. No INTERNET permission added; all features remain offline.

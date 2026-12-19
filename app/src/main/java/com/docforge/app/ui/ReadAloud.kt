@@ -125,6 +125,8 @@ class SpeechReader(context: Context) {
     private var units: List<ReadUnit> = emptyList()
     private var index = 0
     private var rate = 1f
+    private var pitch = 1f
+    private var voiceName = ""
 
     var ready by mutableStateOf(false)
     var speaking by mutableStateOf(false)
@@ -177,6 +179,10 @@ class SpeechReader(context: Context) {
         offlineVoice = offline != null || voices.isEmpty()
         if (offline != null) runCatching { engine.voice = offline }
         engine.setSpeechRate(rate)
+        engine.setPitch(pitch)
+        if (voiceName.isNotBlank()) runCatching {
+            engine.voices?.firstOrNull { it.name == voiceName }?.let { engine.voice = it }
+        }
         engine.setOnUtteranceProgressListener(listener)
         ready = true
         val start = pendingStart
@@ -188,6 +194,22 @@ class SpeechReader(context: Context) {
         rate = value.coerceIn(0.5f, 2f)
         tts?.setSpeechRate(rate)
     }
+
+    fun setPitch(value: Float) {
+        pitch = value.coerceIn(0.5f, 2f)
+        tts?.setPitch(pitch)
+    }
+
+    fun availableVoices(): List<String> =
+        runCatching { tts?.voices?.filter { it.locale.language.startsWith("en") }?.map { it.name }.orEmpty() }.getOrDefault(emptyList())
+
+    fun setVoice(name: String) {
+        voiceName = name
+        runCatching { tts?.voices?.firstOrNull { it.name == name }?.let { tts?.voice = it } }
+    }
+
+    /** Index of the line reading left off at (for bookmark resume). */
+    fun bookmarkIndex(): Int = index
 
     /** Starts reading [list] from [fromIndex]. */
     fun start(list: List<ReadUnit>, fromIndex: Int) {

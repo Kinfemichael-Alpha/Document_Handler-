@@ -5,6 +5,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Difference
@@ -49,7 +50,19 @@ object ToolCatalog {
         ToolEntry("compare", "Compare PDFs", "Text and visual diff between two files", Icons.Filled.Difference, Routes.COMPARE),
         ToolEntry("batch", "Batch operations", "Apply one operation to many files at once", Icons.Filled.Layers, Routes.BATCH),
         ToolEntry("templates", "Templates", "Blank, lined, grid, notes, invoice and more", Icons.Filled.Dashboard, Routes.TEMPLATES),
-        ToolEntry("read", "Read aloud", "Open a PDF and listen to it offline", Icons.AutoMirrored.Filled.MenuBook, null)
+        ToolEntry("read", "Read aloud", "Open a PDF and listen to it offline", Icons.AutoMirrored.Filled.MenuBook, null),
+        ToolEntry("forms", "PDF forms", "Fill, create and flatten forms", Icons.Filled.Description, Routes.FORM_FILL),
+        ToolEntry("formbuild", "Form builder", "Build a new fillable form", Icons.Filled.Description, Routes.FORM_BUILD),
+        ToolEntry("digitalsig", "Digital signatures", "Sign and verify with X.509", Icons.Filled.Description, Routes.DIGITAL_SIG),
+        ToolEntry("doceditor", "Document editor", "Create documents and export PDF", Icons.Filled.Description, Routes.DOC_EDITOR),
+        ToolEntry("tables", "Tables", "Extract tables and CSV to PDF", Icons.Filled.Description, Routes.TABLES),
+        ToolEntry("findreplace", "Find & replace", "Search and replace in PDFs", Icons.Filled.Description, Routes.FINDREPLACE),
+        ToolEntry("library", "Library", "Search, tag, favorite, trash", Icons.Filled.Description, Routes.LIBRARY),
+        ToolEntry("print", "Print", "Print via Android print framework", Icons.Filled.Description, Routes.PRINT),
+        ToolEntry("security", "Security", "Biometric lock and secure delete", Icons.Filled.Description, Routes.SECURITY),
+        ToolEntry("accessibility", "Accessibility", "High contrast, fonts, scales", Icons.Filled.Description, Routes.ACCESSIBILITY),
+        ToolEntry("automation", "Automation", "Watch folders and scheduled tasks", Icons.Filled.Description, Routes.AUTOMATION),
+        ToolEntry("barcode", "Barcode & QR", "Generate and scan codes", Icons.Filled.Description, Routes.BARCODE)
     )
 
     fun byKey(key: String): ToolEntry? = tools.firstOrNull { it.key == key }
