@@ -187,3 +187,85 @@ not touched, so text stays sharp at every preset.
 - Encryption: password with strength hint, permission presets (None / Print only / Print + Copy / Full), 128-bit AES or 256-bit AES, remove password with the correct password
 - True redaction: redaction annotation type (solid black box in the viewer), structural content-stream text removal, intersecting image removal, recursive form XObject redaction, verification pass before saving
 - Tools tab: new cards for all six tools; viewer annotate toolbar: Signature and Redaction tools
+
+# DocForge v4 — OCR, Scan and Format Conversions
+
+## Project structure (new and changed files)
+- `app/build.gradle.kts` — adds `com.google.mlkit:text-recognition:16.0.1` (bundled English model), versionCode 4 / versionName 4.0.0
+- `app/src/main/AndroidManifest.xml` — CAMERA permission (Scan only), optional camera feature, FileProvider for captures, explicit `tools:node="remove"` on INTERNET and ACCESS_NETWORK_STATE
+- `app/src/main/res/xml/file_paths.xml` — cache path used by the scan captures
+- `ocr/OcrModels.kt` — OCR word / line / block / page / document model and versioned JSON sidecar codec
+- `ocr/OcrStore.kt` — `files/ocr/<sha256(uri)>.json` sidecar store (save, load, delete)
+- `ocr/OcrEngine.kt` — page rendering, ML Kit recognition, invisible text layer writer
+- `pdf/ScanTools.kt` — corner heuristic, perspective warp, enhancement, scan to PDF
+- `pdf/ConversionTools.kt` — PDF to text/HTML/Markdown, PDF to images, images/text/Markdown to PDF, EPUB to text
+- `pdf/TextPdfWriter.kt` — styled text layout engine (wrapping, page breaks, bold/italic/code/bullets)
+- `pdf/MarkdownParser.kt` — small Markdown reader
+- `pdf/HtmlPdf.kt` — HTML to PDF through WebView + PrintDocumentAdapter + PrintedPdfDocument
+- `pdf/SearchTools.kt` — per-page searchable text (OCR first, PDF text fallback) and hit search
+- `ui/OcrScreen.kt`, `ui/ScanScreen.kt`, `ui/ConvertScreen.kt`, `ui/SearchDialog.kt` — new screens
+- `ui/ToolsScreen.kt`, `ui/DocForgeNav.kt` — three new tool cards and routes
+- `ui/PdfViewerScreen.kt` — "Find text" in the overflow menu, backed by OCR text when present
+
+## Implementation notes
+
+### OCR storage
+Recognition runs page by page on a `PdfRenderer` bitmap at 220 DPI (longest side capped at 2600 px). ML Kit returns
+text blocks, lines and elements; every bounding box is divided by the bitmap size, so the stored rectangles use the
+same 0..1 page space as annotations. Results go to `files/ocr/<sha256(document uri)>.json` with `schemaVersion: 1`,
+one entry per page: page index, displayed page size in points, blocks with lines and words. A batch run only rewrites
+the pages it processed, so a large document can be OCR'd in parts. The sidecar also holds an optional
+`correctedText` per page; the viewer search and the searchable PDF both read that text first.
+
+Making a PDF searchable writes a copy: a new content stream is appended to each page with render mode 3
+(`RenderingMode.NEITHER`, neither fill nor stroke), standard Helvetica, and one text matrix per word. Word width is
+matched by a horizontal scale factor so selection rectangles follow the printed words. Coordinates are converted from
+the displayed page back to PDF user space for all four /Rotate values. Corrected words are laid onto the original word
+boxes in reading order, so the searchable text matches what the user reviewed. The page image is never changed.
+
+The model is the bundled Latin artifact, so it is inside the APK, needs no Play Services model download and never
+uses the network. English only, matching the app rule.
+
+### Scanning pipeline
+1. Capture with `ActivityResultContracts.TakePicture` into a cache file exposed by a FileProvider. The camera app
+   writes the file; DocForge only needs the CAMERA permission for the launch.
+2. Corner guess: the capture is downscaled to 200 px wide, the border mean brightness is compared with the centre
+   mean (page-on-desk vs paper-on-dark), a threshold splits the mask, and rows/columns that are mostly page pixels
+   give a starting box. It is a heuristic on purpose; all four corners are draggable and the full image is one tap
+   away. No OpenCV and no native binaries.
+3. Perspective correction: `Matrix.setPolyToPoly` with four point pairs is a true projective transform; the quad is
+   warped onto a rectangle sized from the average opposite edge lengths, then scaled to at most 2200 px.
+4. Enhancement: `ENHANCED` builds a brightness matrix from the 2nd and 98th brightness percentiles (auto levels),
+   `GRAYSCALE` drops saturation, `B&W` thresholds against a local mean computed from an integral image, which keeps
+   faint strokes under uneven light.
+5. Output: one A4 page per capture, image fitted with an 18 pt margin, JPEG at 0.85 (lossless PNG for B&W).
+   Optional OCR runs on the saved file, stores the sidecar for the new Uri and rewrites the file with a text layer.
+
+### Conversion engine choice
+- PDF reading and text extraction: PdfBox-Android (`PDFTextStripper`, `sortByPosition`). Structure recovery groups
+  lines into paragraphs and treats short, unpunctuated lines as headings. This is a recovery aid, not layout analysis.
+- PDF rendering: `android.graphics.pdf.PdfRenderer` at the requested DPI, capped at 2600 px per side.
+- Writing PDF: PdfBox-Android with the standard 14 fonts (Helvetica, Helvetica-Bold/Oblique, Courier). Standard fonts
+  keep the output small and need no font embedding; characters outside Latin-1 are written as "?" instead of failing.
+- HTML to PDF: the Android print page model. A hidden WebView loads the HTML with scripts and file access off, is
+  laid out at A4 width and drawn onto `PrintedPdfDocument` pages at 300 DPI; the file is then copied to the user
+  target. The SDK's `PrintDocumentAdapter` result callbacks have package-private constructors, so an app cannot drive
+  an adapter directly; drawing the laid-out WebView gives the same output through public API only.
+- EPUB to text: `java.util.zip` reads `META-INF/container.xml`, then the OPF manifest and spine, and Android's HTML
+  parser turns each chapter into plain text.
+- Not shipped: PDF to DOCX and DOCX to PDF. A correct writer needs a large office-format library (Apache POI or
+  docx4j) with a heavy dependency tree and font/measurement work; a half-working exporter would produce broken files.
+  Plan for v4.1: map the extracted structure to a minimal OOXML package (document.xml + styles + relationships) with
+  the same Heading/Paragraph model that HTML and Markdown already use, and treat DOCX to PDF as DOCX to text to PDF.
+
+### Search
+The viewer menu now has "Find text". The text source is chosen per document: OCR sidecar first, PDF text for pages
+without OCR text. The dialog shows the source, runs a case-insensitive search capped at 150 hits, and jumps to the
+page of a hit. Matching with OCR text is what makes a scanned document searchable inside DocForge.
+
+## Changelog — v4
+- OCR screen: page range or whole document, on-device English recognition with progress, per-page review and editing, saved OCR sidecar, searchable PDF export with an invisible text layer
+- Scan screen: camera capture, four-corner crop with perspective correction, Color / Enhanced / Grayscale / B&W looks, page reorder and delete, save as one PDF, optional OCR right after saving
+- Convert screen: PDF → Text, HTML, Markdown and Images (PNG/JPEG, page range, DPI); Images → PDF, Text → PDF, Markdown → PDF, HTML → PDF, EPUB → Text
+- Viewer: "Find text" search that uses OCR text when available
+- Manifest: camera permission and FileProvider for scans; INTERNET and ACCESS_NETWORK_STATE permissions explicitly removed, so the app stays offline even though the OCR library declares the network-state permission

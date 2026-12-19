@@ -15,15 +15,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Rotate90DegreesCw
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -132,6 +135,24 @@ fun ToolsScreen(vm: DocumentViewModel, onOpenTool: (String) -> Unit = {}) {
             title = "Redaction",
             subtitle = "Remove hidden text and images under redaction boxes for good"
         ) { onOpenTool(Routes.REDACT) }
+
+        ToolCard(
+            icon = Icons.AutoMirrored.Filled.TextSnippet,
+            title = "OCR (searchable scans)",
+            subtitle = "Read scanned pages on device, correct the text and save a searchable PDF"
+        ) { onOpenTool(Routes.OCR) }
+
+        ToolCard(
+            icon = Icons.Filled.DocumentScanner,
+            title = "Scan",
+            subtitle = "Capture pages, fix the corners, enhance and save one PDF"
+        ) { onOpenTool(Routes.SCAN) }
+
+        ToolCard(
+            icon = Icons.Filled.SwapHoriz,
+            title = "Convert",
+            subtitle = "PDF to text, HTML, Markdown or images and back, all offline"
+        ) { onOpenTool(Routes.CONVERT) }
 
         if (status.isNotEmpty()) {
             Spacer(Modifier.size(4.dp))

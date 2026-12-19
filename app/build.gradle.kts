@@ -12,8 +12,8 @@ android {
         applicationId = "com.docforge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = 4
+        versionName = "4.0.0"
     }
 
     buildTypes {
@@ -51,4 +51,6 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.2")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Bundled English OCR model: ships inside the APK, so recognition works fully offline.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

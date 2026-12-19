@@ -31,6 +31,9 @@ object Routes {
     const val METADATA = "metadata"
     const val ENCRYPT = "encrypt"
     const val REDACT = "redact"
+    const val OCR = "ocr"
+    const val SCAN = "scan"
+    const val CONVERT = "convert"
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
 
@@ -105,6 +108,9 @@ fun DocForgeNav(
             composable(Routes.METADATA) { MetadataScreen { nav.popBackStack() } }
             composable(Routes.ENCRYPT) { EncryptionScreen { nav.popBackStack() } }
             composable(Routes.REDACT) { RedactionScreen { nav.popBackStack() } }
+            composable(Routes.OCR) { OcrScreen { nav.popBackStack() } }
+            composable(Routes.SCAN) { ScanScreen { nav.popBackStack() } }
+            composable(Routes.CONVERT) { ConvertScreen { nav.popBackStack() } }
             composable(
                 Routes.VIEWER,
                 arguments = listOf(

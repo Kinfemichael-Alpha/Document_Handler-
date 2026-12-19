@@ -97,6 +97,9 @@ import com.docforge.app.annotations.PageText
 import com.docforge.app.data.AppSettings
 import com.docforge.app.data.DocumentInfo
 import com.docforge.app.data.DocumentRepository
+import com.docforge.app.pdf.SearchTools
+import com.docforge.app.pdf.SearchableDocument
+import com.docforge.app.pdf.TextSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -185,6 +188,7 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     var previewNoteId by remember { mutableStateOf<String?>(null) }
     var showSignaturePicker by remember { mutableStateOf(false) }
     var pendingSignature by remember { mutableStateOf<SignatureItem?>(null) }
+    var showSearch by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { count })
@@ -243,6 +247,14 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
     // Real text bounds for text-hugging annotations; loaded once in the background.
     val textLayout by produceState<List<PageText>?>(null, uri) {
         value = runCatching { repo.textLayout(uri) }.getOrNull()
+    }
+
+    // Searchable text is loaded only when the search dialog opens. OCR text wins when present.
+    val searchDocument by produceState<SearchableDocument?>(null, uri, showSearch) {
+        value = null
+        if (showSearch) {
+            value = withContext(Dispatchers.IO) { runCatching { SearchTools.load(appContext, uri) }.getOrNull() }
+        }
     }
 
     LaunchedEffect(showInfo) {
@@ -357,6 +369,10 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
                             Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Find text") },
+                                onClick = { showMenu = false; showSearch = true }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Go to page") },
                                 onClick = { showMenu = false; showJump = true }
@@ -647,6 +663,20 @@ private fun ViewerContent(renderer: PdfRenderer, uri: Uri, title: String, onBack
 
     if (showInfo) {
         DocumentInfoSheet(info = docInfo, onDismiss = { showInfo = false })
+    }
+
+    if (showSearch) {
+        TextSearchDialog(
+            pages = searchDocument?.pages,
+            source = searchDocument?.source ?: TextSource.PDF_TEXT,
+            onGoToPage = { index ->
+                scope.launch {
+                    if (paged) pagerState.scrollToPage(index.coerceIn(0, count - 1))
+                    else listState.scrollToItem(index.coerceIn(0, count - 1))
+                }
+            },
+            onDismiss = { showSearch = false }
+        )
     }
 
     if (showJump) {

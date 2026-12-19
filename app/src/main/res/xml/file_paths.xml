@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files the camera app may write: only the scan captures in the app cache. -->
+<paths>
+    <cache-path name="scan_captures" path="." />
+</paths>
