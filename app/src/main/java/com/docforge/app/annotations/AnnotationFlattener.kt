@@ -570,6 +570,13 @@ object AnnotationFlattener {
 
     // ---------------------------------------------------------------- helpers
 
+    /**
+     * Loads the font for [family]. A family the catalog does not know is looked up in the user's
+     * imported fonts; if neither has it, the default family is used so export never fails.
+     *
+     * Imported fonts are embedded as a subset, exactly like the bundled ones, which keeps the
+     * output small while the glyphs used by the annotations are preserved.
+     */
     private fun fontFor(
         context: Context,
         doc: PDDocument,
@@ -578,9 +585,23 @@ object AnnotationFlattener {
         bold: Boolean,
         italic: Boolean
     ): PDType0Font {
+        val store = com.docforge.app.data.UserFontStore(context)
+        val custom = if (family in FontCatalog.families) null else store.fileFor(family)
+        if (custom != null) {
+            val key = "file:${custom.absolutePath}"
+            return fonts.getOrPut(key) {
+                custom.inputStream().use { stream -> PDType0Font.load(doc, stream, true) }
+            }
+        }
         val asset = FontCatalog.assetPath(family, bold, italic)
         return fonts.getOrPut(asset) {
-            context.assets.open(asset).use { stream -> PDType0Font.load(doc, stream, true) }
+            runCatching {
+                context.assets.open(asset).use { stream -> PDType0Font.load(doc, stream, true) }
+            }.getOrElse {
+                context.assets.open(FontCatalog.assetPath(FontCatalog.DEFAULT, false, false)).use { stream ->
+                    PDType0Font.load(doc, stream, true)
+                }
+            }
         }
     }
 

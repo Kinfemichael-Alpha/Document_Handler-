@@ -87,9 +87,21 @@ object WatermarkTools {
                     if (image != null) {
                         drawImageWatermark(cs, image, spec, displayW, displayH)
                     } else {
-                        val font = fonts.getOrPut(FontCatalog.assetPath(spec.fontFamily, false, false)) {
-                            context.assets.open(FontCatalog.assetPath(spec.fontFamily, false, false))
-                                .use { PDType0Font.load(doc, it, true) }
+                        // Imported fonts are embedded as a subset, like the bundled ones.
+                        val custom = if (spec.fontFamily in FontCatalog.families) {
+                            null
+                        } else {
+                            com.docforge.app.data.UserFontStore(context).fileFor(spec.fontFamily)
+                        }
+                        val font = if (custom != null) {
+                            fonts.getOrPut("file:${custom.absolutePath}") {
+                                custom.inputStream().use { PDType0Font.load(doc, it, true) }
+                            }
+                        } else {
+                            fonts.getOrPut(FontCatalog.assetPath(spec.fontFamily, false, false)) {
+                                context.assets.open(FontCatalog.assetPath(spec.fontFamily, false, false))
+                                    .use { PDType0Font.load(doc, it, true) }
+                            }
                         }
                         drawTextWatermark(cs, font, spec, displayW, displayH)
                     }

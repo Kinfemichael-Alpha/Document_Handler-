@@ -66,6 +66,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
+import com.docforge.app.data.WatermarkTemplateStore
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.horizontalScroll
 
 /** Text or image watermark with a live preview of the first affected page. */
 @Composable
@@ -177,6 +181,25 @@ fun WatermarkScreen(onBack: () -> Unit) {
         if (picked != null) imageUri = picked
     }
 
+    // v8b: named watermark templates.
+    val templateStore = remember { WatermarkTemplateStore(context.applicationContext) }
+    var templates by remember { mutableStateOf(templateStore.load()) }
+    var templateDialog by remember { mutableStateOf(false) }
+    var templateName by remember { mutableStateOf("" ) }
+    var manageTemplates by remember { mutableStateOf(false) }
+
+    fun applyTemplate(saved: WatermarkSpec) {
+        useImage = false
+        text = saved.text
+        fontFamily = saved.fontFamily
+        fontSize = saved.fontSize
+        colorHex = saved.color
+        opacity = saved.opacity
+        rotation = saved.rotation
+        position = saved.position
+        pageRange = saved.pageRange
+    }
+
     ToolScaffold(title = "Watermark", onBack = onBack) { padding ->
         Column(
             modifier = Modifier
@@ -195,6 +218,74 @@ fun WatermarkScreen(onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = { uri = null; message = "" }, enabled = !busy) { Text("Change") }
+            }
+
+            // Quick pick of saved templates.
+            if (templates.isNotEmpty()) {
+                V8SectionLabel("Saved templates")
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    templates.forEach { template ->
+                        FilterChip(
+                            selected = spec.text == template.spec.text && spec.fontFamily == template.spec.fontFamily,
+                            onClick = { applyTemplate(template.spec) },
+                            label = { Text(template.name) }
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { templateName = spec.text.take(24); templateDialog = true }) {
+                    Text("Save as template")
+                }
+                if (templates.isNotEmpty()) {
+                    OutlinedButton(onClick = { manageTemplates = true }) { Text("Manage") }
+                }
+            }
+            if (templateDialog) {
+                AlertDialog(
+                    onDismissRequest = { templateDialog = false },
+                    title = { Text("Save watermark template") },
+                    text = {
+                        OutlinedTextField(
+                            value = templateName,
+                            onValueChange = { templateName = it },
+                            label = { Text("Name") },
+                            singleLine = true
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            templateStore.add(templateName.ifBlank { "Template" }, spec)
+                            templates = templateStore.load()
+                            templateDialog = false
+                            message = "Template saved."
+                        }) { Text("Save") }
+                    },
+                    dismissButton = { TextButton(onClick = { templateDialog = false }) { Text("Cancel") } }
+                )
+            }
+            if (manageTemplates) {
+                AlertDialog(
+                    onDismissRequest = { manageTemplates = false },
+                    title = { Text("Templates") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            templates.forEach { template ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(template.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick = {
+                                        templateStore.delete(template.id)
+                                        templates = templateStore.load()
+                                    }) { Text("Delete") }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { manageTemplates = false }) { Text("Close") } }
+                )
             }
 
             // Live preview of the first affected page.

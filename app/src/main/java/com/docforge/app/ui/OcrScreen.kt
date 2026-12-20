@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
  * the PDF with an invisible text layer.
  */
 @Composable
-fun OcrScreen(onBack: () -> Unit) {
+fun OcrScreen(onBack: () -> Unit, onHandwriting: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { OcrStore(context.applicationContext) }
@@ -165,6 +165,9 @@ fun OcrScreen(onBack: () -> Unit) {
                     message = ""
                     failed = false
                 }
+                OutlinedButton(onClick = onHandwriting) {
+                    Text("Handwriting (write on a pad)")
+                }
                 return@Column
             }
 
@@ -174,6 +177,7 @@ fun OcrScreen(onBack: () -> Unit) {
                     onClick = { uri = null; ocr = null; message = ""; failed = false },
                     enabled = !busy
                 ) { Text("Change") }
+                OutlinedButton(onClick = onHandwriting) { Text("Handwriting") }
             }
             Text(
                 when {

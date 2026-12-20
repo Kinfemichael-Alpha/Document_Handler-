@@ -203,6 +203,9 @@ class SpeechReader(context: Context) {
     fun availableVoices(): List<String> =
         runCatching { tts?.voices?.filter { it.locale.language.startsWith("en") }?.map { it.name }.orEmpty() }.getOrDefault(emptyList())
 
+    /** Name of the voice in use, so a profile can store it. */
+    val voiceLabel: String get() = voiceName
+
     fun setVoice(name: String) {
         voiceName = name
         runCatching { tts?.voices?.firstOrNull { it.name == name }?.let { tts?.voice = it } }

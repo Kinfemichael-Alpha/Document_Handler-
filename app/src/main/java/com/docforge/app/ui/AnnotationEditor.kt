@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.docforge.app.annotations.Annotation
 import com.docforge.app.annotations.AnnotationStore
 import com.docforge.app.annotations.AnnotationType
+import com.docforge.app.annotations.AnnotationHistoryStore
 import com.docforge.app.data.AppSettings
 
 /** Tools available in annotate mode. The bottom toolbar shows one icon per tool. */
@@ -52,7 +53,9 @@ enum class AnnotateTool(val label: String, val type: AnnotationType?) {
 class AnnotationEditorState(
     private val store: AnnotationStore,
     val documentUri: String,
-    private val settings: AppSettings
+    private val settings: AppSettings,
+    /** When set, undo/redo survive a restart (last 50 steps per document). */
+    private val history: AnnotationHistoryStore? = null
 ) {
     val items = mutableStateListOf<Annotation>()
 
@@ -72,6 +75,13 @@ class AnnotationEditorState(
 
     init {
         items.addAll(store.load(documentUri))
+        // Restore the saved history. Snapshots are annotation lists only; the selection is not
+        // restored because the ids may have changed.
+        history?.load(documentUri)?.let { saved ->
+            saved.undo.forEach { undoStack.addLast(Snapshot(it, null)) }
+            saved.redo.forEach { redoStack.addLast(Snapshot(it, null)) }
+            updateFlags()
+        }
     }
 
     fun selected(): Annotation? = items.firstOrNull { it.id == selectedId }
@@ -165,6 +175,7 @@ class AnnotationEditorState(
         selectedId = snap.selectedId?.takeIf { id -> snap.items.any { it.id == id } }
         updateFlags()
         persist()
+        persistHistory()
     }
 
     fun saveNow() {
@@ -176,6 +187,16 @@ class AnnotationEditorState(
         while (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         redoStack.clear()
         updateFlags()
+        persistHistory()
+    }
+
+    /** Writes both stacks to the sidecar, capped at [MAX_UNDO] snapshots each. */
+    private fun persistHistory() {
+        history?.save(
+            documentUri,
+            undoStack.map { it.items }.toList().takeLast(MAX_UNDO),
+            redoStack.map { it.items }.toList().takeLast(MAX_UNDO)
+        )
     }
 
     private fun updateFlags() {

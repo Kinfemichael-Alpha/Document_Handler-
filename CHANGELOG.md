@@ -1,5 +1,41 @@
 # Changelog
 
+## 8.1.0 (v8b)
+
+### Group 5 — Advanced OCR
+- Handwriting pad: write with a finger or stylus, recognize on device, edit, copy, or merge into a page's OCR text
+- Batch OCR: pick an input and an output folder, OCR every PDF, per-file progress and a succeeded/failed summary
+- Continuous scan: the camera reopens after each capture, with a page counter and Done (Save PDF)
+- Auto-crop switch: corner detection can be turned off, and the corner editor still refines any page
+- New scan filters: Magic color, Unsharp mask, Denoise, Shadow removal, and the Magic + sharp preset
+
+### Group 6 — Smart redaction
+- 11 bundled patterns (cards, SSN, email, phone, IBAN, passport, dates of birth, IP, URLs with query, zip, SWIFT)
+- Detection lists every hit with page, preview and pattern; each hit can be toggled individually
+- Redact selected runs the v3 redaction pipeline and its verification pass
+- Custom pattern editor with name, regex, test text and live match preview; patterns can be deleted
+- Documents remember which pattern types were found and the info sheet warns about them
+
+### Group 7 — Document utilities
+- Page numbers: Arabic, Roman upper/lower, letters upper/lower, custom format, start value, prefix/suffix, range, position, size
+- Header & footer: left/center/right slots for both, variables {page} {total} {date} {title} {author} {filename}
+- Reading list: add from the viewer or the menu, reorder, mark read, remove, page progress, tap to open
+- Document notes: a Notes tab in the info sheet, saved per document
+- Barcode content types: URL, text, vCard, Wi-Fi, email, SMS, geo and calendar event, each with a form, stampable on a page
+- Persistent undo: the last 50 undo and redo steps are stored per document and restored on open
+- Portfolios: collections with a caption per document, rendered as cover + contents + caption pages + documents
+- Watermark templates: save, quick pick, manage and delete
+
+### Group 8 — Polish
+- Imported fonts: pick a TTF/OTF, validated with PdfBox, listed with a sample line, deletable, embedded on export
+- 10 more templates: 3 resume layouts, flyer, business card, letterhead, Cornell notes, sketch grid, daily planner, 2 certificates
+- Metadata detection: title from the first line, author from a "by …" line, shown as (detected) with an accept action
+- Share the current page as a PNG image, or its text as plain text
+- Drag and drop: a PDF dropped from another app opens in the viewer (ACTION_DROP)
+- Certificate chain: signer and issuer CN, validity dates, key algorithm, serial, status and a raw-field view
+- Reading stats: pages, minutes and documents per day with a 30-day bar chart and a reset action
+- Voice profiles: named voice/pitch/speed settings, applied per document, the last one remembered
+
 ## v8a
 
 ### Group 1 — Extraction suite

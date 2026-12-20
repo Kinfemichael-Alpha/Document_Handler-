@@ -83,6 +83,16 @@ object Routes {
     const val SPLIT_BOOKMARKS = "splitbookmarks"
     const val TRANSFER = "transfer"
     const val SPLIT_VIEW = "splitview"
+    // v8b
+    const val SMART_REDACT = "smartredact"
+    const val PAGE_NUMBERS = "pagenumbers"
+    const val HEADER_FOOTER = "headerfooter"
+    const val READING_LIST = "readinglist"
+    const val PORTFOLIO = "portfolio"
+    const val FONTS = "fonts"
+    const val STATS = "stats"
+    const val BATCH_OCR = "batchocr"
+    const val HANDWRITING = "handwriting"
 
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
@@ -325,7 +335,12 @@ fun DocForgeNav(
                 composable(Routes.METADATA) { MetadataScreen { nav.popBackStack() } }
                 composable(Routes.ENCRYPT) { EncryptionScreen { nav.popBackStack() } }
                 composable(Routes.REDACT) { RedactionScreen { nav.popBackStack() } }
-                composable(Routes.OCR) { OcrScreen { nav.popBackStack() } }
+                composable(Routes.OCR) {
+                    OcrScreen(
+                        onBack = { nav.popBackStack() },
+                        onHandwriting = { nav.navigate(Routes.HANDWRITING) }
+                    )
+                }
                 composable(Routes.SCAN) { ScanScreen { nav.popBackStack() } }
                 composable(Routes.CONVERT) { ConvertScreen { nav.popBackStack() } }
                 composable(Routes.COMPARE) { CompareScreen { nav.popBackStack() } }
@@ -365,6 +380,21 @@ fun DocForgeNav(
                 composable(Routes.SPLIT_BOOKMARKS) { SplitBookmarkScreen { nav.popBackStack() } }
                 composable(Routes.TRANSFER) { AnnotationTransferScreen { nav.popBackStack() } }
                 composable(Routes.SPLIT_VIEW) { SplitViewerScreen { nav.popBackStack() } }
+                // v8b screens
+                composable(Routes.SMART_REDACT) { SmartRedactionScreen { nav.popBackStack() } }
+                composable(Routes.PAGE_NUMBERS) { PageNumbersScreen { nav.popBackStack() } }
+                composable(Routes.HEADER_FOOTER) { HeaderFooterScreen { nav.popBackStack() } }
+                composable(Routes.READING_LIST) {
+                    ReadingListScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpen = { item -> nav.navigate(Routes.viewer(item.uri, item.name)) }
+                    )
+                }
+                composable(Routes.PORTFOLIO) { PortfolioScreen { nav.popBackStack() } }
+                composable(Routes.FONTS) { FontsScreen { nav.popBackStack() } }
+                composable(Routes.STATS) { ReadingStatsScreen { nav.popBackStack() } }
+                composable(Routes.BATCH_OCR) { BatchOcrScreen { nav.popBackStack() } }
+                composable(Routes.HANDWRITING) { HandwritingScreen { nav.popBackStack() } }
                 composable(
                     Routes.VIEWER,
                     arguments = listOf(

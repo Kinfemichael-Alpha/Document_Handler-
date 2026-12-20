@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.docforge.app.annotations.Annotation
+import com.docforge.app.annotations.AnnotationHistoryStore
 import com.docforge.app.annotations.AnnotationStore
 import com.docforge.app.annotations.AnnotationType
 import com.docforge.app.annotations.NormPoint
@@ -137,7 +138,8 @@ private fun SplitPane(uri: Uri?, modifier: Modifier = Modifier) {
 
     val store = remember(uri) { AnnotationStore(context.applicationContext) }
     val settings = remember { AppSettings(context.applicationContext) }
-    val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings) }
+    val historyStore = remember { AnnotationHistoryStore(context.applicationContext) }
+    val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings, historyStore) }
     var page by remember { mutableIntStateOf(0) }
     var tool by remember { mutableStateOf(AnnotateTool.SELECT) }
     var annotating by remember { mutableStateOf(false) }

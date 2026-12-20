@@ -86,6 +86,8 @@ fun ScanScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     var ocrAfterSave by remember { mutableStateOf(false) }
+    var continuous by remember { mutableStateOf(true) }
+    var autoCrop by remember { mutableStateOf(true) }
 
     var captureFile by remember { mutableStateOf<File?>(null) }
     var captureRequest by remember { mutableStateOf(0) }
@@ -100,7 +102,7 @@ fun ScanScreen(onBack: () -> Unit) {
             message = ""
             failed = false
             scope.launch {
-                val corners = withContext(Dispatchers.IO) {
+                val corners = if (!autoCrop) null else withContext(Dispatchers.IO) {
                     runCatching { ScanTools.load(file, 800)?.let { ScanTools.detectCorners(it) } }.getOrNull()
                 }
                 pages = pages + ScanPage(
@@ -110,6 +112,12 @@ fun ScanScreen(onBack: () -> Unit) {
                 )
                 busy = false
                 message = "Page added. Drag its corners to tighten the crop."
+                // Continuous mode goes straight back to the camera so a stack of pages can be
+                // captured without a trip through the menu. The last page is closed with Done.
+                if (continuous) {
+                    kotlinx.coroutines.delay(350)
+                    captureRequest++
+                }
             }
         }
     }
@@ -217,6 +225,23 @@ fun ScanScreen(onBack: () -> Unit) {
                     onClick = { createLauncher.launch("scan_${System.currentTimeMillis()}.pdf") },
                     enabled = !busy && pages.isNotEmpty()
                 ) { Text(if (busy) "Working…" else "Save PDF") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = continuous,
+                    onClick = { continuous = !continuous },
+                    label = { Text("Continuous capture") }
+                )
+                Text(
+                    if (pages.isEmpty()) "No page captured yet" else "Page ${pages.size}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = autoCrop, onCheckedChange = { autoCrop = it })
+                Text("Auto-crop after capture (refine with the corner editor)", style = MaterialTheme.typography.bodySmall)
             }
 
             Text("Default look for new pages", style = MaterialTheme.typography.labelMedium)

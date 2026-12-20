@@ -27,7 +27,11 @@ class MainActivity : FragmentActivity() {
         extractPdfUri(intent)?.let { incomingUri = it }
     }
 
-    /** Reads the PDF Uri from a VIEW (open with) or SEND (share) intent. */
+    /**
+     * Reads the PDF Uri from a VIEW (open with), SEND (share) or DROP (drag and drop) intent.
+     *
+     * A drop carries the file in the clip data, which is why it needs its own branch.
+     */
     private fun extractPdfUri(intent: Intent?): Uri? {
         if (intent == null) return null
         return when (intent.action) {
@@ -37,6 +41,15 @@ class MainActivity : FragmentActivity() {
             } else {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            "android.intent.action.DROP" -> {
+                val clip = intent.clipData
+                var found: Uri? = null
+                if (clip != null && clip.itemCount > 0) {
+                    val item = clip.getItemAt(0)
+                    found = item.uri
+                }
+                found ?: intent.data
             }
             else -> null
         }

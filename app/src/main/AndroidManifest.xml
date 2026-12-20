@@ -62,6 +62,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
+
+            <!-- Drag and drop a PDF from another app onto DocForge (Android 14+). -->
+            <intent-filter>
+                <action android:name="android.intent.action.DROP" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
         </activity>
 
         <!-- Lets the camera app write a scan capture into the app cache. -->

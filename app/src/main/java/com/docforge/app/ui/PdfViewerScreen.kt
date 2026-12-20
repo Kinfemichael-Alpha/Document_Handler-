@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
+import java.io.File
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +92,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.CompositionLocalProvider
 import com.docforge.app.annotations.Annotation
+import com.docforge.app.annotations.AnnotationHistoryStore
 import com.docforge.app.annotations.AnnotationStore
 import com.docforge.app.annotations.AnnotationType
 import com.docforge.app.annotations.Calibration
@@ -199,7 +201,8 @@ private fun ViewerContent(
     val repo = remember { DocumentRepository(appContext) }
     val store = remember(uri) { AnnotationStore(appContext) }
     val settings = remember { AppSettings(appContext) }
-    val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings) }
+    val historyStore = remember { AnnotationHistoryStore(appContext) }
+    val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings, historyStore) }
 
     // v8a: tabs, measurement scale and stamps.
     val tabStore = remember { TabStore(appContext) }
@@ -251,6 +254,36 @@ private fun ViewerContent(
     var pendingSignature by remember { mutableStateOf<SignatureItem?>(null) }
     var showSearch by remember { mutableStateOf(false) }
 
+    // v8b: per-document extras.
+    val notesStore = remember { com.docforge.app.data.DocumentNotesStore(appContext) }
+    val readingStore = remember { com.docforge.app.data.ReadingListStore(appContext) }
+    val statsStore = remember { com.docforge.app.data.ReadingStatsStore(appContext) }
+    val patternStore = remember { com.docforge.app.data.RedactionPatternStore(appContext) }
+    val voiceStore = remember { com.docforge.app.data.VoiceProfileStore(appContext) }
+    var detectedMeta by remember(uri) { mutableStateOf<com.docforge.app.pdf.DetectedMetadata?>(null) }
+    var sensitiveData by remember(uri) { mutableStateOf("") }
+    var onReadingList by remember(uri) { mutableStateOf(false) }
+    var showVoiceProfiles by remember { mutableStateOf(false) }
+    var voiceProfiles by remember { mutableStateOf(voiceStore.profiles()) }
+    var profileName by remember { mutableStateOf("") }
+    val acceptMetadataLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { out ->
+        val meta = detectedMeta
+        if (out != null && meta != null) {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        com.docforge.app.pdf.MetadataDetect.apply(
+                            appContext, uri, out, meta.title.orEmpty(), meta.author.orEmpty()
+                        )
+                    }
+                }
+                snackbar.showSnackbar(result.fold({ "Metadata saved to a new copy." }, { "Failed: ${it.message}" }))
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { if (paged && wide) (count + 1) / 2 else count })
     val current = if (paged) pagerState.currentPage * (if (spread) 2 else 1) else listState.firstVisibleItemIndex
@@ -291,6 +324,68 @@ private fun ViewerContent(
         editor.add(annotation)
         pendingSignature = null
         tool = AnnotateTool.SELECT
+    }
+
+    fun sharePageImage() {
+        scope.launch {
+            val page = current
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    synchronized(renderer) {
+                        renderer.openPage(page).use { rendered ->
+                            val targetWidth = (rendered.width * 2).coerceIn(320, 2600)
+                            val targetHeight = (rendered.height.toFloat() * targetWidth / rendered.width).toInt()
+                            val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(android.graphics.Color.WHITE)
+                            rendered.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            bmp
+                        }
+                    }
+                }.getOrNull()
+            }
+            if (bitmap == null) {
+                snackbar.showSnackbar("Cannot render this page")
+                return@launch
+            }
+            val file = File(appContext.cacheDir, "page_${page + 1}.png")
+            withContext(Dispatchers.IO) {
+                runCatching { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            }
+            val shareUri = runCatching {
+                androidx.core.content.FileProvider.getUriForFile(
+                    appContext, "${appContext.packageName}.fileprovider", file
+                )
+            }.getOrNull()
+            if (shareUri == null) {
+                snackbar.showSnackbar("Cannot share this page")
+                return@launch
+            }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { context.startActivity(Intent.createChooser(intent, "Share page")) }
+                .onFailure { snackbar.showSnackbar("No app available to share") }
+        }
+    }
+
+    fun sharePageText() {
+        scope.launch {
+            val pages = runCatching { repo.textLayout(uri) }.getOrNull()
+            val page = pages?.firstOrNull { it.pageIndex == current }
+            val body = page?.boxes?.joinToString(" ") { it.text }.orEmpty().trim()
+            if (body.isBlank()) {
+                snackbar.showSnackbar("No text on this page")
+                return@launch
+            }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, body)
+            }
+            runCatching { context.startActivity(Intent.createChooser(intent, "Share text")) }
+                .onFailure { snackbar.showSnackbar("No app available to share") }
+        }
     }
 
     fun sharePdf() {
@@ -380,6 +475,15 @@ private fun ViewerContent(
     var reading by remember { mutableStateOf(false) }
     var readIndex by remember { mutableIntStateOf(-1) }
     var speechRate by remember { mutableFloatStateOf(settings.speechRate) }
+    // Reopen with the last voice profile used, if one was saved.
+    LaunchedEffect(Unit) {
+        voiceStore.active()?.let { profile ->
+            speechRate = profile.rate
+            reader.setRate(profile.rate)
+            reader.setPitch(profile.pitch)
+            if (profile.voice.isNotBlank()) reader.setVoice(profile.voice)
+        }
+    }
     val activeUnit = readUnits.getOrNull(readIndex)
 
     LaunchedEffect(reader, readUnits) {
@@ -429,7 +533,32 @@ private fun ViewerContent(
     LaunchedEffect(showInfo) {
         if (showInfo) {
             docInfo = null
-            docInfo = runCatching { repo.documentInfo(uri, title) }.getOrNull()
+            val loaded = runCatching { repo.documentInfo(uri, title) }.getOrNull()
+            docInfo = loaded
+            if (loaded != null) {
+                detectedMeta = withContext(Dispatchers.IO) {
+                    runCatching { com.docforge.app.pdf.MetadataDetect.detect(appContext, uri, loaded) }.getOrNull()
+                }
+            }
+            sensitiveData = patternStore.foundFor(uri.toString())
+            onReadingList = readingStore.load().any { it.uri == uri.toString() }
+        }
+    }
+
+    // v8b: local reading statistics and reading-list progress.
+    LaunchedEffect(uri) { statsStore.recordOpen() }
+    LaunchedEffect(current, count) {
+        if (count > 0) {
+            statsStore.recordPage()
+            if (readingStore.load().any { it.uri == uri.toString() }) {
+                readingStore.progress(uri.toString(), current)
+            }
+        }
+    }
+    DisposableEffect(uri) {
+        val started = System.currentTimeMillis()
+        onDispose {
+            statsStore.recordSeconds(((System.currentTimeMillis() - started) / 1000).toInt())
         }
     }
 
@@ -556,6 +685,27 @@ private fun ViewerContent(
                             DropdownMenuItem(
                                 text = { Text("Go to page") },
                                 onClick = { showMenu = false; showJump = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share page as image") },
+                                onClick = { showMenu = false; sharePageImage() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share page as text") },
+                                onClick = { showMenu = false; sharePageText() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add to reading list") },
+                                onClick = {
+                                    showMenu = false
+                                    readingStore.add(uri, title, count)
+                                    onReadingList = true
+                                    notify("Added to your reading list.")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Voice profiles") },
+                                onClick = { showMenu = false; showVoiceProfiles = true }
                             )
                             DropdownMenuItem(
                                 text = { Text(if (paged) "Continuous view" else "Single page view") },
@@ -1026,7 +1176,78 @@ private fun ViewerContent(
     }
 
     if (showInfo) {
-        DocumentInfoSheet(info = docInfo, onDismiss = { showInfo = false })
+        DocumentInfoSheet(
+            info = docInfo,
+            onDismiss = { showInfo = false },
+            detected = detectedMeta,
+            notes = notesStore.load(uri.toString()),
+            sensitive = sensitiveData
+                .split(',')
+                .filter { it.isNotBlank() }
+                .joinToString(", ") { id -> id.replace('_', ' ') },
+            inReadingList = onReadingList,
+            onSaveNotes = { notesStore.save(uri.toString(), it); notify("Note saved.") },
+            onAcceptDetected = { acceptMetadataLauncher.launch("${baseName}_meta.pdf") },
+            onAddReadingList = {
+                readingStore.add(uri, title, count)
+                onReadingList = true
+                notify("Added to your reading list.")
+            }
+        )
+    }
+
+    if (showVoiceProfiles) {
+        AlertDialog(
+            onDismissRequest = { showVoiceProfiles = false },
+            title = { Text("Voice profiles") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (reader.offlineVoice) "An offline voice is available." else "Only the system voice is available.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    voiceProfiles.forEach { profile ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                voiceStore.activeId = profile.id
+                                speechRate = profile.rate
+                                reader.setRate(profile.rate)
+                                reader.setPitch(profile.pitch)
+                                if (profile.voice.isNotBlank()) reader.setVoice(profile.voice)
+                                notify("Profile \"${profile.name}\" applied.")
+                                showVoiceProfiles = false
+                            }) { Text(profile.name, modifier = Modifier.weight(1f, fill = false)) }
+                            TextButton(onClick = {
+                                voiceStore.delete(profile.id)
+                                voiceProfiles = voiceStore.profiles()
+                            }) { Text("Delete") }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = { profileName = it },
+                        label = { Text("Save current as") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (profileName.isNotBlank()) {
+                        val saved = voiceStore.profiles() + com.docforge.app.data.VoiceProfile(
+                            name = profileName,
+                            voice = reader.voiceLabel,
+                            pitch = 1f,
+                            rate = speechRate
+                        )
+                        voiceStore.save(saved)
+                        voiceProfiles = voiceStore.profiles()
+                        profileName = ""
+                    }
+                }) { Text("Save profile") }
+            },
+            dismissButton = { TextButton(onClick = { showVoiceProfiles = false }) { Text("Close") } }
+        )
     }
 
     if (showSearch) {

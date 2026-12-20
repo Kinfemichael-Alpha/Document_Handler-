@@ -71,7 +71,17 @@ object ToolCatalog {
         ToolEntry("mergeorder", "Merge in order", "Reorder and interleave pages", Icons.Filled.Merge, Routes.MERGE_ORDER),
         ToolEntry("splitbookmarks", "Split by bookmarks", "One file per bookmark", Icons.Filled.ContentCut, Routes.SPLIT_BOOKMARKS),
         ToolEntry("transfer", "Annotation files", "Export, import and merge annotations", Icons.Filled.Description, Routes.TRANSFER),
-        ToolEntry("splitview", "Split screen", "Two documents at the same time", Icons.Filled.Dashboard, Routes.SPLIT_VIEW)
+        ToolEntry("splitview", "Split screen", "Two documents at the same time", Icons.Filled.Dashboard, Routes.SPLIT_VIEW),
+        // v8b
+        ToolEntry("smartredact", "Smart redaction", "Find and remove private data with patterns", Icons.Filled.Block, Routes.SMART_REDACT),
+        ToolEntry("pagenumbers", "Page numbers", "Arabic, Roman, letters or a custom format", Icons.Filled.Description, Routes.PAGE_NUMBERS),
+        ToolEntry("headerfooter", "Header & footer", "Running text with page and title variables", Icons.Filled.Description, Routes.HEADER_FOOTER),
+        ToolEntry("readinglist", "Reading list", "A queue of documents to read next", Icons.AutoMirrored.Filled.MenuBook, Routes.READING_LIST),
+        ToolEntry("portfolio", "Portfolios", "Collections with a cover and contents page", Icons.Filled.Dashboard, Routes.PORTFOLIO),
+        ToolEntry("fonts", "Fonts", "Import TTF and OTF fonts from the device", Icons.Filled.DriveFileRenameOutline, Routes.FONTS),
+        ToolEntry("stats", "Reading stats", "Pages read and time spent, last 30 days", Icons.Filled.Description, Routes.STATS),
+        ToolEntry("batchocr", "Batch OCR", "OCR a whole folder into searchable copies", Icons.AutoMirrored.Filled.TextSnippet, Routes.BATCH_OCR),
+        ToolEntry("handwriting", "Handwriting OCR", "Write on a pad and read the text", Icons.Filled.DriveFileRenameOutline, Routes.HANDWRITING)
     )
 
     fun byKey(key: String): ToolEntry? = tools.firstOrNull { it.key == key }

@@ -30,7 +30,13 @@ enum class ScanEnhance(val label: String) {
     COLOR("Color"),
     ENHANCED("Enhanced"),
     GRAYSCALE("Grayscale"),
-    BW("B & W")
+    BW("B & W"),
+    // v8b filters. MAGIC_SHARP is a preset combination, so one tap gives both looks.
+    MAGIC_COLOR("Magic color"),
+    UNSHARP("Unsharp mask"),
+    DENOISE("Denoise"),
+    SHADOW_REMOVAL("Shadow removal"),
+    MAGIC_SHARP("Magic + sharp")
 }
 
 /**
@@ -229,6 +235,144 @@ object ScanTools {
         ScanEnhance.ENHANCED -> applyColorMatrix(source, autoLevelMatrix(source))
         ScanEnhance.GRAYSCALE -> applyColorMatrix(source, ColorMatrix().apply { setSaturation(0f) })
         ScanEnhance.BW -> binarize(source)
+        ScanEnhance.MAGIC_COLOR -> magicColor(source)
+        ScanEnhance.UNSHARP -> unsharp(source)
+        ScanEnhance.DENOISE -> denoise(source)
+        ScanEnhance.SHADOW_REMOVAL -> removeShadows(source)
+        ScanEnhance.MAGIC_SHARP -> unsharp(magicColor(source))
+    }
+
+    /**
+     * Magic color: pushes near-white pixels to pure white and lifts the remaining colour, so a
+     * grey paper background disappears while coloured ink and stamps stay readable.
+     */
+    private fun magicColor(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        val output = source.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(width * height)
+        output.getPixels(pixels, 0, width, 0, 0, width, height)
+        val white = 190
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val luma = (r * 299 + g * 587 + b * 114) / 1000
+            pixels[i] = if (luma >= white) {
+                0xFFFFFFFF.toInt()
+            } else {
+                val boost = 1.25f
+                val nr = (r * boost).toInt().coerceAtMost(255)
+                val ng = (g * boost).toInt().coerceAtMost(255)
+                val nb = (b * boost).toInt().coerceAtMost(255)
+                (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+            }
+        }
+        output.setPixels(pixels, 0, width, 0, 0, width, height)
+        return output
+    }
+
+    /** 3x3 unsharp mask: centre 5, neighbours -1, clamped. Edges only need one pass. */
+    private fun unsharp(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        if (width < 3 || height < 3) return source
+        val input = IntArray(width * height)
+        source.getPixels(input, 0, width, 0, 0, width, height)
+        val output = IntArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val index = y * width + x
+                val c = input[index]
+                var nr = (c shr 16 and 0xFF) * 5
+                var ng = (c shr 8 and 0xFF) * 5
+                var nb = (c and 0xFF) * 5
+                for (dy in -1..1) for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    val nx = (x + dx).coerceIn(0, width - 1)
+                    val ny = (y + dy).coerceIn(0, height - 1)
+                    val n = input[ny * width + nx]
+                    nr -= n shr 16 and 0xFF
+                    ng -= n shr 8 and 0xFF
+                    nb -= n and 0xFF
+                }
+                val r = nr.coerceIn(0, 255)
+                val g = ng.coerceIn(0, 255)
+                val b = nb.coerceIn(0, 255)
+                output[index] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Bitmap.createBitmap(output, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** 3x3 median filter: removes speckles without blurring letters like a mean filter would. */
+    private fun denoise(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        if (width < 3 || height < 3) return source
+        val input = IntArray(width * height)
+        source.getPixels(input, 0, width, 0, 0, width, height)
+        val output = IntArray(width * height)
+        val window = IntArray(9)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var k = 0
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = (x + dx).coerceIn(0, width - 1)
+                    val ny = (y + dy).coerceIn(0, height - 1)
+                    val c = input[ny * width + nx]
+                    window[k++] = (c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114
+                }
+                window.sort()
+                val median = window[4] / 1000
+                output[y * width + x] = (0xFF shl 24) or (median shl 16) or (median shl 8) or median
+            }
+        }
+        return Bitmap.createBitmap(output, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Shadow removal: divides each pixel by the local brightest value of its 32 px tile, so a
+     * gradient shadow across the page becomes an even white background.
+     */
+    private fun removeShadows(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        val output = source.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(width * height)
+        output.getPixels(pixels, 0, width, 0, 0, width, height)
+        val tile = 32
+        val tilesX = (width + tile - 1) / tile
+        val tilesY = (height + tile - 1) / tile
+        val brightest = IntArray(tilesX * tilesY)
+        for (ty in 0 until tilesY) {
+            for (tx in 0 until tilesX) {
+                var max = 1
+                for (y in ty * tile until minOf((ty + 1) * tile, height)) {
+                    for (x in tx * tile until minOf((tx + 1) * tile, width)) {
+                        val c = pixels[y * width + x]
+                        val luma = ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+                        if (luma > max) max = luma
+                    }
+                }
+                brightest[ty * tilesX + tx] = max
+            }
+        }
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val reference = brightest[(y / tile) * tilesX + (x / tile)].coerceAtLeast(1)
+                val index = y * width + x
+                val c = pixels[index]
+                fun scale(channel: Int): Int = (channel * 255 / reference).coerceIn(0, 255)
+                val r = scale(c shr 16 and 0xFF)
+                val g = scale(c shr 8 and 0xFF)
+                val b = scale(c and 0xFF)
+                pixels[index] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        output.setPixels(pixels, 0, width, 0, 0, width, height)
+        return output
     }
 
     /** Full pipeline for one scan page: crop, then enhance. */

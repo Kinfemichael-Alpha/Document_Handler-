@@ -34,13 +34,27 @@ object TemplateLibrary {
 
     private const val VERSION = 1
     private const val USER_PREFIX = "user_"
+    private const val EXTRA_PREFIX = "extra_"
 
     fun templates(context: Context): List<TemplateInfo> {
         ensureBuiltIns(context)
+        ExtraTemplates.ensure(context)
         val dir = directory(context)
         val built = builtIns.map { spec ->
             TemplateInfo(spec.id, spec.name, File(dir, "${spec.id}.pdf"), builtIn = true)
         }
+        val extraNames = ExtraTemplates.names(context)
+        val extra = dir.listFiles { file ->
+            file.isFile && file.name.startsWith(EXTRA_PREFIX) && file.name.endsWith(".pdf")
+        }?.sortedBy { it.name }?.map { file ->
+            val id = file.nameWithoutExtension
+            TemplateInfo(
+                id = id,
+                name = extraNames[id] ?: id.removePrefix(EXTRA_PREFIX).replace('_', ' '),
+                file = file,
+                builtIn = true
+            )
+        } ?: emptyList()
         val user = dir.listFiles { file ->
             file.isFile && file.name.startsWith(USER_PREFIX) && file.name.endsWith(".pdf")
         }?.sortedByDescending { it.lastModified() }?.map { file ->
@@ -51,7 +65,7 @@ object TemplateLibrary {
                 builtIn = false
             )
         } ?: emptyList()
-        return built + user
+        return built + extra + user
     }
 
     fun ensureBuiltIns(context: Context) {
