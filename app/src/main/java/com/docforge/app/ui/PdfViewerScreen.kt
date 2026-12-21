@@ -52,6 +52,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Search
+import com.docforge.app.ui.design.ModeToggle
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -694,6 +696,7 @@ private fun ViewerContent(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
+            Column {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -702,35 +705,8 @@ private fun ViewerContent(
                     }
                 },
                 actions = {
-                    Text("${current + 1} / $count", style = MaterialTheme.typography.labelLarge)
-                    IconButton(onClick = {
-                        annotateMode = !annotateMode
-                        if (!annotateMode) {
-                            editor.select(null)
-                            pendingSignature = null
-                        }
-                    }) {
-                        Icon(
-                            Icons.Filled.Edit,
-                            contentDescription = if (annotateMode) "Stop annotating" else "Annotate",
-                            tint = if (annotateMode) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                        )
-                    }
-                    IconButton(onClick = { showVoice = true }) {
-                        Icon(Icons.Filled.Mic, contentDescription = "Voice command")
-                    }
-                    IconButton(onClick = { showInfo = true }) {
-                        Icon(Icons.Filled.Info, contentDescription = "Document info")
-                    }
-                    IconButton(onClick = { toggleReading() }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = if (reading) "Stop reading aloud" else "Read aloud",
-                            tint = if (reading) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                        )
-                    }
-                    IconButton(onClick = { sharePdf() }) {
-                        Icon(Icons.Filled.Share, contentDescription = "Share")
+                    IconButton(onClick = { showSearch = true }) {
+                        Icon(Icons.Filled.Search, contentDescription = "Find text")
                     }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
@@ -740,6 +716,22 @@ private fun ViewerContent(
                             DropdownMenuItem(
                                 text = { Text("Find text") },
                                 onClick = { showMenu = false; showSearch = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Voice command") },
+                                onClick = { showMenu = false; showVoice = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (reading) "Stop reading aloud" else "Read aloud") },
+                                onClick = { showMenu = false; toggleReading() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Document info") },
+                                onClick = { showMenu = false; showInfo = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share document") },
+                                onClick = { showMenu = false; sharePdf() }
                             )
                             DropdownMenuItem(
                                 text = { Text("Go to page") },
@@ -803,6 +795,35 @@ private fun ViewerContent(
                     }
                 }
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ModeToggle(
+                    options = listOf("Read", "Annotate", "Edit"),
+                    selectedIndex = if (annotateMode) 1 else 0,
+                    onSelect = { index ->
+                        when (index) {
+                            0 -> {
+                                annotateMode = false
+                                editor.select(null)
+                                pendingSignature = null
+                            }
+                            1 -> annotateMode = true
+                            else -> onOpenTool(Routes.PAGES)
+                        }
+                    }
+                )
+                Text(
+                    "${current + 1} / $count",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            }
         },
         bottomBar = {
             if (annotateMode) {

@@ -50,6 +50,8 @@ import com.docforge.app.workflow.BundleStore
 import com.docforge.app.workflow.InboxItem
 import com.docforge.app.workflow.InboxStore
 import com.docforge.app.workflow.SuggestionEngine
+import com.docforge.app.ui.design.DocForgeIcons
+import com.docforge.app.ui.design.EmptyState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,7 +63,7 @@ import kotlinx.coroutines.withContext
  * empty the screen says so and offers the way back to the library.
  */
 @Composable
-fun InboxScreen(onBack: () -> Unit, onOpenDocument: (Uri, String) -> Unit = { _, _ -> }, onOpenSettings: () -> Unit = {}) {
+fun InboxScreen(onBack: (() -> Unit)? = null, onOpenDocument: (Uri, String) -> Unit = { _, _ -> }, onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { InboxStore(context) }
@@ -154,17 +156,26 @@ fun InboxScreen(onBack: () -> Unit, onOpenDocument: (Uri, String) -> Unit = { _,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (items.isEmpty()) {
-                WfCard("Inbox zero") {
-                    Text("Nothing is waiting. New documents that arrive from sharing, scanning, opening or drag and drop appear here.", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onBack) { Text("Back") }
-                        TextButton(onClick = onOpenSettings) { Text("Inbox settings") }
-                    }
+                EmptyState(
+                    icon = DocForgeIcons.inbox,
+                    headline = "Inbox zero!",
+                    body = "Nothing is waiting. Documents that arrive from sharing, scanning, opening or drag and drop show up here."
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onOpenSettings) { Text("Inbox settings") }
                 }
                 return@Column
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "1 of ${items.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f)
+                )
                 OutlinedButton(onClick = { showBatch = true }) { Text("Process all (${items.size})") }
                 TextButton(onClick = onOpenSettings) { Text("Settings") }
             }

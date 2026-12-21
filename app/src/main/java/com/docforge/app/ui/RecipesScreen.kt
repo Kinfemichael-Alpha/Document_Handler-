@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.docforge.app.ui.design.DocForgeIcons
+import com.docforge.app.ui.design.EmptyState
 import com.docforge.app.workflow.ActionRecorder
 import com.docforge.app.workflow.Recipe
 import com.docforge.app.workflow.RecipeHistoryStore
@@ -237,12 +239,11 @@ fun RecipesScreen(onBack: () -> Unit, onHistory: () -> Unit = {}) {
             }
 
             if (recipes.isEmpty()) {
-                WfCard("No recipes yet") {
-                    Text(
-                        "A recipe is a recorded chain of steps: compress, watermark, tag, file, share. Record one and replay it on any document.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                EmptyState(
+                    icon = DocForgeIcons.merge,
+                    headline = "No recipes yet",
+                    body = "A recipe is a recorded chain of steps: compress, watermark, tag, file, share. Record one and replay it on any document."
+                )
             }
 
             recipes.forEach { recipe ->

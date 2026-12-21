@@ -11,15 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,12 +28,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.docforge.app.pdf.CompressionTools
 import com.docforge.app.pdf.formatBytes
+import com.docforge.app.ui.design.Dimens
+import com.docforge.app.ui.design.DocForgeButton
+import com.docforge.app.ui.design.DocForgeCard
+import com.docforge.app.ui.design.DocForgeChip
+import com.docforge.app.ui.design.DocForgeTheme
+import com.docforge.app.ui.design.SectionHeader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** Compresses page images with preset or custom DPI / JPEG quality. Saves through CreateDocument. */
+/**
+ * Compress PDF. This is the reference screen for the v10 tool template:
+ * header with help, a one-line first-use hint, the form, and one sticky action at the bottom.
+ */
 @Composable
 fun CompressScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -82,17 +87,41 @@ fun CompressScreen(onBack: () -> Unit) {
         }
     }
 
-    ToolScaffold(title = "Compress PDF", onBack = onBack) { padding ->
+    ToolScaffold(
+        title = "Compress PDF",
+        onBack = onBack,
+        help = "Compress re-encodes page images at the DPI and JPEG quality you pick. Text and " +
+            "vector lines stay sharp. The original file is not touched.",
+        hint = "Smaller file, same content. Pick a preset, then save a copy.",
+        primaryAction = {
+            DocForgeButton(
+                text = if (busy) "Compressing…" else "Compress and save",
+                onClick = {
+                    if (uri == null) {
+                        message = "Choose a PDF first."
+                    } else {
+                        createLauncher.launch(name.removeSuffix(".pdf") + "_compressed.pdf")
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(Dimens.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(Dimens.md)
         ) {
             if (uri == null) {
-                Text("Choose a PDF to reduce its file size.", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Choose a PDF to make it smaller.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = DocForgeTheme.colors.textSecondary
+                )
                 PickPdfButton(label = "Choose PDF") { picked ->
                     uri = picked
                     result = null
@@ -101,81 +130,121 @@ fun CompressScreen(onBack: () -> Unit) {
                 return@Column
             }
 
-            Text(name, style = MaterialTheme.typography.titleSmall)
-            OutlinedButton(
-                onClick = { uri = null; result = null; message = "" },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Choose another PDF") }
+            DocForgeCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(Dimens.cardPadding),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                        Text(
+                            "$effectiveDpi DPI · JPEG $effectiveQuality",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DocForgeTheme.colors.textTertiary
+                        )
+                    }
+                    TextButton(onClick = {
+                        uri = null
+                        result = null
+                        message = ""
+                    }) { Text("Change") }
+                }
+            }
 
-            Text("Preset", style = MaterialTheme.typography.titleMedium)
+            SectionHeader("Preset")
             CompressionTools.presets.forEach { p ->
                 val selected = !custom && presetKey == p.key
-                Card(
-                    onClick = { custom = false; presetKey = p.key },
+                DocForgeCard(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    onClick = {
+                        custom = false
+                        presetKey = p.key
+                    },
+                    raised = selected
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(Dimens.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = selected, onClick = { custom = false; presetKey = p.key })
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text("${p.label} · ${p.dpi} DPI · JPEG ${p.quality}", style = MaterialTheme.typography.titleSmall)
-                            Text(p.description, style = MaterialTheme.typography.bodySmall)
+                        RadioButton(
+                            selected = selected,
+                            onClick = {
+                                custom = false
+                                presetKey = p.key
+                            }
+                        )
+                        Column(Modifier.padding(start = Dimens.sm)) {
+                            Text(
+                                "${p.label} · ${p.dpi} DPI · JPEG ${p.quality}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                p.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DocForgeTheme.colors.textSecondary
+                            )
                         }
                     }
                 }
             }
-            FilterChip(
+
+            DocForgeChip(
+                label = "Custom",
                 selected = custom,
-                onClick = { custom = true },
-                label = { Text("Custom") }
+                onClick = { custom = true }
             )
             if (custom) {
-                Text("Image downscale DPI: ${dpi.roundToInt()}", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "Image downscale DPI: ${dpi.roundToInt()}",
+                    style = MaterialTheme.typography.labelLarge
+                )
                 Slider(value = dpi, onValueChange = { dpi = it }, valueRange = 72f..300f)
-                Text("JPEG quality: ${quality.roundToInt()}", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "JPEG quality: ${quality.roundToInt()}",
+                    style = MaterialTheme.typography.labelLarge
+                )
                 Slider(value = quality, onValueChange = { quality = it }, valueRange = 30f..100f)
                 Text(
                     "Lower DPI and quality make smaller files. Text and vector graphics stay sharp either way.",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DocForgeTheme.colors.textSecondary
                 )
             }
 
-            Button(
-                onClick = { createLauncher.launch(name.removeSuffix(".pdf") + "_compressed.pdf") },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (busy) "Compressing…" else "Compress and save") }
-
             result?.let { r ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DocForgeCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(Dimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs)
+                    ) {
                         Text("Before: ${formatBytes(r.beforeBytes)}", style = MaterialTheme.typography.bodyMedium)
                         Text("After: ${formatBytes(r.afterBytes)}", style = MaterialTheme.typography.bodyMedium)
                         if (r.beforeBytes > 0) {
-                            val saved = ((r.beforeBytes - r.afterBytes).toDouble() / r.beforeBytes * 100).roundToInt()
+                            val saved =
+                                ((r.beforeBytes - r.afterBytes).toDouble() / r.beforeBytes * 100).roundToInt()
                             Text(
                                 if (saved >= 0) "Saved $saved%" else "File grew by ${-saved}%",
-                                style = MaterialTheme.typography.titleSmall
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (saved >= 0) DocForgeTheme.colors.success
+                                else DocForgeTheme.colors.warning
                             )
                         }
                         Text(
-                            "${r.imagesReencoded} image(s) re-encoded, ${r.unusedImagesRemoved} unused image(s) removed",
+                            "${r.imagesReencoded} image(s) re-encoded, " +
+                                "${r.unusedImagesRemoved} unused image(s) removed",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
             }
-            if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodyMedium)
+            if (message.isNotEmpty()) {
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (message.startsWith("Failed")) DocForgeTheme.colors.error
+                    else DocForgeTheme.colors.textSecondary
+                )
+            }
         }
     }
 }
