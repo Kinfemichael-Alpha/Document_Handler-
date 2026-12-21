@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 10
-        versionName = "9.0.0"
+        versionName = "10.0.0"
     }
 
     testOptions {

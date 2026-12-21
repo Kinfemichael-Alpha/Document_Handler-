@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.docforge.app.data.SearchIndex
+import com.docforge.app.ui.design.DocForgeIcons
+import com.docforge.app.ui.design.EmptyState
 import com.docforge.app.workflow.Bundle
 import com.docforge.app.workflow.BundleBuilder
 import com.docforge.app.workflow.BundleDoc
@@ -131,12 +133,11 @@ fun BundlesScreen(onBack: () -> Unit, onOpenDocument: (Uri, String) -> Unit = { 
             if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
 
             if (bundles.isEmpty()) {
-                WfCard("No bundles yet") {
-                    Text(
-                        "A bundle keeps related documents together: a case, an invoice set, a project. Export it as one PDF with a cover and contents.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                EmptyState(
+                    icon = DocForgeIcons.layers,
+                    headline = "No bundles",
+                    body = "A bundle keeps related documents together: a case, an invoice set, a project. Export it as one PDF with a cover and contents."
+                )
             }
 
             bundles.forEach { bundle ->

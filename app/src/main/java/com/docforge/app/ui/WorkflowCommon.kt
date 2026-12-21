@@ -34,7 +34,7 @@ import java.io.File
 
 /** Scaffold shared by the v9 workflow screens. */
 @Composable
-fun WfScaffold(title: String, onBack: () -> Unit, content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit) {
+fun WfScaffold(title: String, onBack: (() -> Unit)?, content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit) {
     ToolScaffold(title = title, onBack = onBack, content = content)
 }
 

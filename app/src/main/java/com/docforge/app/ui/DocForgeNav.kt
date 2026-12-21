@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -19,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,18 +35,31 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.docforge.app.data.TabStore
 import com.docforge.app.data.ThemeMode
+import com.docforge.app.ui.design.DocForgeIcons
+import com.docforge.app.workflow.InboxStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object Routes {
+    // Top-level tabs (v10)
     const val HOME = "home"
+    const val DOCS = "docs"
+    const val LIBRARY = DOCS
+    const val INBOX = "inbox"
     const val TOOLS = "tools"
+    const val MORE = "more"
+    const val SETTINGS = "settings"
+    const val ABOUT = "about"
+
     const val VIEWER = "viewer/{uri}/{name}"
     const val PAGES = "pages"
     const val COMPRESS = "compress"
@@ -65,7 +81,6 @@ object Routes {
     const val DOC_EDITOR = "doceditor"
     const val TABLES = "tables"
     const val FINDREPLACE = "findreplace"
-    const val LIBRARY = "library"
     const val PRINT = "print"
     const val SECURITY = "security"
     const val ACCESSIBILITY = "accessibility"
@@ -97,7 +112,6 @@ object Routes {
     const val RECIPES = "recipes"
     const val RECIPE_HISTORY = "recipehistory"
     const val SUGGESTIONS = "suggestions"
-    const val INBOX = "inbox"
     const val BUNDLES = "bundles"
     const val CROSSDOC = "crossdoc"
     const val OPERATIONS = "operations"
@@ -107,6 +121,15 @@ object Routes {
 
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
+
+/** The five bottom-bar destinations. */
+private val TABS = listOf(
+    Routes.HOME to "Home",
+    Routes.DOCS to "Docs",
+    Routes.INBOX to "Inbox",
+    Routes.TOOLS to "Tools",
+    Routes.MORE to "More"
+)
 
 /** Tool screens in the order Ctrl+1 … Ctrl+9 open them. */
 private val HOTKEY_ROUTES = listOf(
@@ -118,9 +141,13 @@ private val HOTKEY_ROUTES = listOf(
     Routes.SCAN,
     Routes.CONVERT,
     Routes.EXTRACT,
-    Routes.LIBRARY
+    Routes.DOCS
 )
 
+/**
+ * The navigation host. Five tabs at the bottom, one shared top-bar pattern, a command palette
+ * that can be opened from any screen, and every v2-v9 route kept where it was.
+ */
 @Composable
 fun DocForgeNav(
     vm: DocumentViewModel,
@@ -128,19 +155,28 @@ fun DocForgeNav(
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
     startRoute: String? = null,
-    incomingSource: String = "open"
+    incomingSource: String = "open",
+    onShowTutorial: () -> Unit = {},
+    onSettingsChanged: () -> Unit = {}
 ) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    val showBar = route == Routes.HOME || route == Routes.TOOLS
-    val tabStore = remember { TabStore(context.applicationContext) }
+    val showBar = TABS.any { it.first == route }
+    val tabStore = remember { com.docforge.app.data.TabStore(context) }
     var showShortcuts by remember { mutableStateOf(false) }
     var showPalette by remember { mutableStateOf(false) }
     val gestureStore = remember { com.docforge.app.workflow.GestureStore(context) }
     val recipeStore = remember { com.docforge.app.workflow.RecipeStore(context) }
     val actionLog = remember { com.docforge.app.workflow.ActionLogStore(context) }
     val focus = remember { FocusRequester() }
+
+    // Inbox badge: re-read whenever the route changes, so it is never stale.
+    val inboxCount by produceState(0, route) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { InboxStore(context.applicationContext).count() }.getOrDefault(0)
+        }
+    }
 
     val openPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
         if (picked != null) {
@@ -197,9 +233,7 @@ fun DocForgeNav(
         val currentUri = entry.arguments?.getString("uri") ?: return
         val remaining = tabStore.close(currentUri)
         remaining.firstOrNull()?.let { tab ->
-            nav.navigate(Routes.viewer(tab.uri, tab.name)) {
-                popUpTo(Routes.HOME)
-            }
+            nav.navigate(Routes.viewer(tab.uri, tab.name)) { popUpTo(Routes.HOME) }
         } ?: nav.popBackStack()
     }
 
@@ -249,7 +283,7 @@ fun DocForgeNav(
             if (event.isShiftPressed) {
                 return when (key) {
                     Key.F -> {
-                        nav.navigate(Routes.LIBRARY) { launchSingleTop = true }
+                        nav.navigate(Routes.DOCS) { launchSingleTop = true }
                         true
                     }
                     Key.Tab -> {
@@ -322,32 +356,52 @@ fun DocForgeNav(
         return false
     }
 
+    fun goTab(target: String) {
+        nav.navigate(target) {
+            launchSingleTop = true
+            popUpTo(Routes.HOME) { inclusive = false }
+        }
+    }
+
+    fun paletteAction(label: String, group: String, detail: String = "", run: () -> Unit) =
+        PaletteAction(label, group, detail, run)
+
     Scaffold(
         bottomBar = {
             if (showBar) {
                 NavigationBar {
-                    NavigationBarItem(
-                        selected = route == Routes.HOME,
-                        onClick = {
-                            nav.navigate(Routes.HOME) {
-                                launchSingleTop = true
-                                popUpTo(Routes.HOME) { inclusive = false }
+                    TABS.forEach { (target, label) ->
+                        NavigationBarItem(
+                            selected = route == target,
+                            onClick = { goTab(target) },
+                            icon = {
+                                val icon = when (target) {
+                                    Routes.HOME -> DocForgeIcons.home
+                                    Routes.DOCS -> DocForgeIcons.docs
+                                    Routes.INBOX -> DocForgeIcons.inbox
+                                    Routes.TOOLS -> DocForgeIcons.tools
+                                    else -> DocForgeIcons.more
+                                }
+                                if (target == Routes.INBOX && inboxCount > 0) {
+                                    BadgedBox(
+                                        badge = { Badge { Text(inboxCount.toString()) } }
+                                    ) {
+                                        Icon(icon, contentDescription = null)
+                                    }
+                                } else {
+                                    Icon(icon, contentDescription = null)
+                                }
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (target == Routes.INBOX && inboxCount > 0) {
+                                    "$label, $inboxCount waiting"
+                                } else {
+                                    label
+                                }
                             }
-                        },
-                        icon = { Icon(Icons.Filled.Description, contentDescription = "Documents") },
-                        label = { Text("Documents") }
-                    )
-                    NavigationBarItem(
-                        selected = route == Routes.TOOLS,
-                        onClick = {
-                            nav.navigate(Routes.TOOLS) {
-                                launchSingleTop = true
-                                popUpTo(Routes.HOME) { inclusive = false }
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.Build, contentDescription = "Tools") },
-                        label = { Text("Tools") }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -369,21 +423,54 @@ fun DocForgeNav(
                 composable(Routes.HOME) {
                     HomeScreen(
                         vm = vm,
-                        themeMode = themeMode,
-                        onThemeChange = onThemeChange,
                         onOpen = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) },
-                        onOpenTool = { target -> nav.navigate(target) },
-                        onCustomize = { nav.navigate(Routes.CUSTOMIZE) },
-                        onHelp = { nav.navigate(Routes.HELP) }
+                        onOpenTool = { target -> nav.navigate(target) { launchSingleTop = true } },
+                        onOpenInbox = { goTab(Routes.INBOX) },
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                        onOpenPalette = { showPalette = true },
+                        onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
+                        onHelp = { nav.navigate(Routes.HELP) { launchSingleTop = true } },
+                        onOpenRecipes = { nav.navigate(Routes.RECIPES) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.DOCS) {
+                    LibraryScreen(
+                        onBack = null,
+                        onOpen = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+                    )
+                }
+                composable(Routes.INBOX) {
+                    InboxScreen(
+                        onBack = null,
+                        onOpenDocument = { docUri, name -> nav.navigate(Routes.viewer(docUri.toString(), name)) },
+                        onOpenSettings = { nav.navigate(Routes.WORKFLOW_SETTINGS) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.TOOLS) {
                     ToolsScreen(
                         vm = vm,
-                        onOpenTool = { target -> nav.navigate(target) },
-                        onOpenDocument = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
+                        onOpenTool = { target -> nav.navigate(target) { launchSingleTop = true } },
+                        onOpenDocument = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) },
+                        onOpenPalette = { showPalette = true }
                     )
                 }
+                composable(Routes.MORE) {
+                    MoreScreen(
+                        onOpenRoute = { target -> nav.navigate(target) { launchSingleTop = true } },
+                        onOpenPalette = { showPalette = true }
+                    )
+                }
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        onBack = { nav.popBackStack() },
+                        themeMode = themeMode,
+                        onThemeChange = onThemeChange,
+                        onOpenRoute = { target -> nav.navigate(target) { launchSingleTop = true } },
+                        onShowTutorial = onShowTutorial,
+                        onSettingsChanged = onSettingsChanged
+                    )
+                }
+                composable(Routes.ABOUT) { AboutScreen { nav.popBackStack() } }
                 composable(Routes.PAGES) { PageManagerScreen { nav.popBackStack() } }
                 composable(Routes.COMPRESS) { CompressScreen { nav.popBackStack() } }
                 composable(Routes.WATERMARK) { WatermarkScreen { nav.popBackStack() } }
@@ -413,12 +500,6 @@ fun DocForgeNav(
                 composable(Routes.DOC_EDITOR) { DocumentEditorScreen { nav.popBackStack() } }
                 composable(Routes.TABLES) { TableScreen { nav.popBackStack() } }
                 composable(Routes.FINDREPLACE) { FindReplaceScreen { nav.popBackStack() } }
-                composable(Routes.LIBRARY) {
-                    LibraryScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpen = { uri, name -> nav.navigate(Routes.viewer(uri.toString(), name)) }
-                    )
-                }
                 composable(Routes.PRINT) { PrintScreen { nav.popBackStack() } }
                 composable(Routes.SECURITY) { SecurityScreen { nav.popBackStack() } }
                 composable(Routes.ACCESSIBILITY) { AccessibilityScreen { nav.popBackStack() } }
@@ -462,13 +543,6 @@ fun DocForgeNav(
                     SuggestionsScreen(
                         onBack = { nav.popBackStack() },
                         onOpenInboxSettings = { nav.navigate(Routes.WORKFLOW_SETTINGS) }
-                    )
-                }
-                composable(Routes.INBOX) {
-                    InboxScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenDocument = { docUri, name -> nav.navigate(Routes.viewer(docUri.toString(), name)) },
-                        onOpenSettings = { nav.navigate(Routes.WORKFLOW_SETTINGS) }
                     )
                 }
                 composable(Routes.BUNDLES) {
@@ -521,19 +595,73 @@ fun DocForgeNav(
             }
             if (showPalette) {
                 // Palette order: recent actions, suggestions, recipes, then every tool.
-                val paletteActions = ArrayList<Pair<String, () -> Unit>>()
-                actionLog.recent(5).forEach { entry ->
-                    paletteActions += ("Repeat: ${entry.label}") to { nav.navigate(Routes.QUICK_ACCESS) }
+                val recent = remember { actionLog.recent(5) }
+                val lastDoc = remember {
+                    com.docforge.app.data.RecentStore(context).load().firstOrNull()
                 }
-                recipeStore.load().forEach { recipe ->
-                    paletteActions += ("Recipe: ${recipe.name}") to {
-                        nav.navigate(Routes.RECIPES) { launchSingleTop = true }
+                val suggestionText by produceState<String?>(null, lastDoc?.uri) {
+                    val doc = lastDoc ?: return@produceState
+                    value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val indexed = com.docforge.app.data.SearchIndex.get(context).dao().get(doc.uri)
+                            com.docforge.app.workflow.SuggestionEngine(context).suggest(
+                                com.docforge.app.workflow.SuggestionContext(
+                                    uri = doc.uri,
+                                    name = doc.name,
+                                    tags = indexed?.tags.orEmpty(),
+                                    pageCount = indexed?.pageCount ?: 0,
+                                    sizeBytes = runCatching {
+                                        com.docforge.app.pdf.PdfIo.sizeOf(context, Uri.parse(doc.uri))
+                                    }.getOrDefault(0L),
+                                    hasTextLayer = !indexed?.text.isNullOrBlank(),
+                                    titleBlank = indexed?.name.isNullOrBlank() == true
+                                )
+                            )?.text
+                        }.getOrNull()
                     }
                 }
-                paletteActions += "Inbox" to { nav.navigate(Routes.INBOX) }
-                paletteActions += "Smart suggestions" to { nav.navigate(Routes.SUGGESTIONS) }
-                ToolCatalog.tools.forEach { tool ->
-                    paletteActions += tool.title to { tool.route?.let { nav.navigate(it) } }
+                val paletteActions = ArrayList<PaletteAction>()
+                recent.forEach { entry ->
+                    paletteActions += paletteAction(
+                        label = "Repeat: ${entry.label}",
+                        group = "Recent actions",
+                        detail = "Open quick access to run it again"
+                    ) { nav.navigate(Routes.QUICK_ACCESS) { launchSingleTop = true } }
+                }
+                suggestionText?.let { text ->
+                    paletteActions += paletteAction(
+                        label = text,
+                        group = "Smart suggestions",
+                        detail = lastDoc?.name.orEmpty()
+                    ) {
+                        if (lastDoc != null) {
+                            nav.navigate(Routes.viewer(lastDoc.uri, lastDoc.name)) { launchSingleTop = true }
+                        }
+                    }
+                }
+                recipeStore.load().forEach { recipe ->
+                    paletteActions += paletteAction(
+                        label = recipe.name,
+                        group = "Recipes",
+                        detail = "Run on a document"
+                    ) { nav.navigate(Routes.RECIPES) { launchSingleTop = true } }
+                }
+                ToolCategories.resolved().forEach { category ->
+                    category.tools().forEach { tool ->
+                        paletteActions += paletteAction(
+                            label = tool.title,
+                            group = category.title,
+                            detail = tool.subtitle
+                        ) {
+                            tool.route?.let { nav.navigate(it) { launchSingleTop = true } }
+                        }
+                    }
+                }
+                paletteActions += paletteAction("Inbox", "Workflow", "New documents waiting") {
+                    goTab(Routes.INBOX)
+                }
+                paletteActions += paletteAction("Settings", "Workflow", "Appearance, privacy, storage") {
+                    nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
                 }
                 CommandPalette(actions = paletteActions, onDismiss = { showPalette = false })
             }

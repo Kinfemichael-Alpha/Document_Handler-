@@ -79,6 +79,36 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_COLOR_BLIND, "none") ?: "none"
         set(value) = prefs.edit().putString(KEY_COLOR_BLIND, value).apply()
 
+    // v10: onboarding and first-use hints.
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
+    /** True when the one-line hint for this tool was already shown and dismissed. */
+    fun hintSeen(key: String): Boolean = prefs.getBoolean(KEY_HINT_PREFIX + key, false)
+
+    fun markHintSeen(key: String) {
+        prefs.edit().putBoolean(KEY_HINT_PREFIX + key, true).apply()
+    }
+
+    /** Clears every seen hint, so the hints show again. */
+    fun resetHints() {
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith(KEY_HINT_PREFIX) }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    /** The last six tools the user opened, newest first. */
+    var recentTools: List<String>
+        get() = prefs.getString(KEY_RECENT_TOOLS, null)
+            ?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        private set(value) =
+            prefs.edit().putString(KEY_RECENT_TOOLS, value.joinToString(",")).apply()
+
+    fun recordTool(key: String) {
+        recentTools = (listOf(key) + recentTools.filterNot { it == key }).take(MAX_RECENT_TOOLS)
+    }
+
     fun recentColors(): List<String> =
         prefs.getString(KEY_RECENT_COLORS, null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
 
@@ -138,7 +168,11 @@ class AppSettings(context: Context) {
         const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         const val KEY_BIOMETRIC_TIMEOUT = "biometric_timeout"
         const val KEY_LAST_UNLOCK = "last_unlock"
+        const val KEY_ONBOARDING_DONE = "onboarding_done"
+        const val KEY_HINT_PREFIX = "hint_seen_"
+        const val KEY_RECENT_TOOLS = "recent_tools"
 
+        const val MAX_RECENT_TOOLS = 6
         const val MAX_RECENT_COLORS = 8
         const val MAX_PINNED = 3
     }

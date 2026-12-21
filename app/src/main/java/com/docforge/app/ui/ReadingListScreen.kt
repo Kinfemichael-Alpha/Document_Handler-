@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.docforge.app.data.ReadingItem
 import com.docforge.app.data.ReadingListStore
+import com.docforge.app.ui.design.DocForgeIcons
+import com.docforge.app.ui.design.EmptyState
 
 /** Queue of documents to read, with progress and order controls. */
 @Composable
@@ -45,10 +47,11 @@ fun ReadingListScreen(onBack: () -> Unit, onOpen: (ReadingItem) -> Unit) {
 
     ToolScaffold(title = "Reading list", onBack = onBack) { padding ->
         if (items.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp)) {
-                Text(
-                    "No documents yet. Open a PDF and choose Add to reading list from its info sheet.",
-                    style = MaterialTheme.typography.bodyMedium
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                EmptyState(
+                    icon = DocForgeIcons.read,
+                    headline = "Nothing to read",
+                    body = "Open a PDF and choose Add to reading list from its menu."
                 )
             }
         } else {

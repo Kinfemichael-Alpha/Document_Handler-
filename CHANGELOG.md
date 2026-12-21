@@ -1,5 +1,62 @@
 # Changelog
 
+## 10.0.0 (v10) — UI/UX overhaul
+
+Every feature from v2 to v9 is still here. This release changes where features live and how they
+look. No dependency, permission or offline rule changed.
+
+### Part A — Design system (`ui/design/`)
+- Type scale of seven tokens (Display, Headline, Title, BodyLarge, Body, Label, Caption), applied
+  to every screen through `DocForgeTheme`
+- Spacing, corner radius, elevation, icon and motion tokens (`Dimens`, `DocForgeShapes`,
+  `Elevations`, `DocForgeIcons`, `Motion`)
+- Semantic colours with light, dark and high-contrast variants (success, warning, error, info,
+  card surfaces, subtle dividers, three text levels)
+- Haptic wrapper (`tap`, `success`, `error`, `longPress`, `complete`) and a press-scale button
+- Shared components: top bar, section header, card, button, chip, empty state, mode toggle,
+  skeleton loader, info sheet, first-use hint, badge, row, settings section
+
+### Part B — Navigation
+- Bottom bar with five tabs: Home, Docs, Inbox, Tools, More, with an Inbox badge
+- One top-bar pattern on every screen: back or nothing, title, at most two actions
+- Tools tab is a category grid of eight categories with a search box and the six recent tools
+- Tool screens opened from Tools get the shared template: header with help, first-use hint,
+  full-width action
+
+### Part C — Screens
+- Home: greeting, Continue working hero card, four quick actions, recent document row, recipes
+  ready, and one empty state when nothing is saved
+- Docs: search, filter chips (All, Favorites, Recent, Tagged, Trash), sort chips with direction,
+  grid or list, page thumbnails in grid mode, multi-select bar with compress, merge, tag, trash
+  and share
+- Inbox: tab destination, "1 of N" progress, inbox-zero empty state
+- Viewer: Read | Annotate | Edit mode toggle; voice, read aloud, document info and share moved into
+  the overflow menu; search icon in the bar
+- Settings: grouped sections (Appearance, Reading, Smart features, Privacy, Storage, About),
+  theme, text size, high contrast, tutorial replay, cache size and clear cache
+- More tab: Workflow, Reading and App rows that open the existing screens
+
+### Part D — Onboarding and empty states
+- Three-page skippable first-launch onboarding, stored in settings, replayable from Settings
+- One-line first-use hint per tool, "Got it" to dismiss, resettable in Settings
+- Empty states for Home, Docs (all, favourites, trash, search), Inbox, Recipes, Bundles and the
+  reading list
+
+### Part E — Command palette
+- Full-screen palette with instant filter, grouped results (recent actions, smart suggestions,
+  recipes, every tool by category) and long-press details
+
+### Part F — Accessibility and polish
+- 48 dp touch targets and content descriptions in the new components
+- Text scale, high contrast and animation-off support from the theme wrapper
+- Staggered list entry, press feedback, shared corner radius and sheet style
+
+### Part G — Preserved
+- Every v2–v9 route, hotkey, gesture binding, launcher shortcut and tool entry still works
+- Merge, split and read aloud still start with the file picker
+
+Version 10.0.0, versionCode 10.
+
 ## 9.0.0 (v9) — Smart Workflow Assistant
 
 ### Group 1 — Workflow recipes (flagship)

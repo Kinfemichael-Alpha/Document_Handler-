@@ -1,32 +1,33 @@
 package com.docforge.app.ui
 
 import android.net.Uri
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.docforge.app.data.AppSettings
 import com.docforge.app.data.ThemeMode
+import com.docforge.app.ui.design.DocForgeSnackbarHost
+import com.docforge.app.ui.design.DocForgeTheme
 
+/**
+ * The app root: theme, onboarding, biometric gate, navigation and the snackbar host.
+ *
+ * The theme reads the v6 accessibility settings, so text size, high contrast and the dyslexia
+ * font apply to every screen from one place. A settings change bumps [settingsVersion], which
+ * rebuilds the theme without restarting the app.
+ */
 @Composable
 fun DocForgeRoot(
     vm: DocumentViewModel = viewModel(),
@@ -36,43 +37,59 @@ fun DocForgeRoot(
 ) {
     val context = LocalContext.current
     val settings = remember { AppSettings(context.applicationContext) }
+    var settingsVersion by remember { mutableIntStateOf(0) }
     var themeMode by remember { mutableStateOf(settings.themeMode) }
+    var showOnboarding by remember { mutableStateOf(!settings.onboardingDone) }
     val dark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = if (Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+
+    val accessibility = remember(settingsVersion) {
+        Triple(settings.highContrast, settings.textScale, settings.dyslexiaFont)
+    }
+    val fontFamily: FontFamily? = if (accessibility.third) {
+        rememberDocFonts(context).entries.firstOrNull {
+            it.key.contains("dyslex", ignoreCase = true)
+        }?.value
     } else {
-        if (dark) darkColorScheme() else lightColorScheme()
+        null
     }
 
     // Errors from any tool land here as a Snackbar instead of a crash dialog.
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     LaunchedEffect(snackbar) {
         AppErrors.messages.collect { message -> snackbar.showSnackbar(message) }
     }
 
-    MaterialTheme(colorScheme = colors) {
+    DocForgeTheme(
+        darkTheme = dark,
+        highContrast = accessibility.first,
+        textScale = accessibility.second,
+        fontFamily = fontFamily
+    ) {
         BiometricGate(settings = settings) {
-        Box(Modifier.fillMaxSize()) {
-            DocForgeNav(
-                vm = vm,
-                incomingUri = incomingUri,
-                startRoute = startRoute,
-                incomingSource = incomingSource,
-                themeMode = themeMode,
-                onThemeChange = { mode ->
-                    themeMode = mode
-                    settings.themeMode = mode
+            Box(Modifier.fillMaxSize()) {
+                if (showOnboarding) {
+                    OnboardingScreen(onDone = { showOnboarding = false })
+                } else {
+                    DocForgeNav(
+                        vm = vm,
+                        incomingUri = incomingUri,
+                        startRoute = startRoute,
+                        incomingSource = incomingSource,
+                        themeMode = themeMode,
+                        onThemeChange = { mode ->
+                            themeMode = mode
+                            settings.themeMode = mode
+                        },
+                        onShowTutorial = { showOnboarding = true },
+                        onSettingsChanged = { settingsVersion++ }
+                    )
                 }
-            )
-            SnackbarHost(
-                hostState = snackbar,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
-            )
-        }
+                DocForgeSnackbarHost(snackbar)
+            }
         }
     }
 }
