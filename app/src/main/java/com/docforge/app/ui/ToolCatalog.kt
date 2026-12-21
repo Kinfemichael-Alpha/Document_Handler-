@@ -81,7 +81,17 @@ object ToolCatalog {
         ToolEntry("fonts", "Fonts", "Import TTF and OTF fonts from the device", Icons.Filled.DriveFileRenameOutline, Routes.FONTS),
         ToolEntry("stats", "Reading stats", "Pages read and time spent, last 30 days", Icons.Filled.Description, Routes.STATS),
         ToolEntry("batchocr", "Batch OCR", "OCR a whole folder into searchable copies", Icons.AutoMirrored.Filled.TextSnippet, Routes.BATCH_OCR),
-        ToolEntry("handwriting", "Handwriting OCR", "Write on a pad and read the text", Icons.Filled.DriveFileRenameOutline, Routes.HANDWRITING)
+        ToolEntry("handwriting", "Handwriting OCR", "Write on a pad and read the text", Icons.Filled.DriveFileRenameOutline, Routes.HANDWRITING),
+        // v9
+        ToolEntry("recipes", "Workflow recipes", "Record once, replay on any document", Icons.Filled.Merge, Routes.RECIPES),
+        ToolEntry("inbox", "Inbox", "New documents waiting for a decision", Icons.Filled.Description, Routes.INBOX),
+        ToolEntry("bundles", "Bundles", "Collections with a cover and contents page", Icons.Filled.Layers, Routes.BUNDLES),
+        ToolEntry("crossdoc", "Move between documents", "Copy pages, annotations and text", Icons.Filled.SwapHoriz, Routes.CROSSDOC),
+        ToolEntry("operations", "Background operations", "Running tasks and their results", Icons.Filled.Dashboard, Routes.OPERATIONS),
+        ToolEntry("quickaccess", "Quick access", "Recent actions, gestures and voice", Icons.Filled.Dashboard, Routes.QUICK_ACCESS),
+        ToolEntry("autonaming", "Auto-naming", "Names, batch rename and folder rules", Icons.Filled.DriveFileRenameOutline, Routes.AUTONAMING),
+        ToolEntry("suggestions", "Smart suggestions", "What the app notices and may suggest", Icons.Filled.Description, Routes.SUGGESTIONS),
+        ToolEntry("workflowsettings", "Workflow settings", "Inbox, recovery and diagnostic bundle", Icons.Filled.Description, Routes.WORKFLOW_SETTINGS)
     )
 
     fun byKey(key: String): ToolEntry? = tools.firstOrNull { it.key == key }

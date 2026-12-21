@@ -4,6 +4,11 @@
 
     <!-- Camera is used only by the Scan screen to capture pages. -->
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- v9: long operations keep running in the background, with one progress notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -27,6 +32,10 @@
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- v9: offline voice commands use the device speech recognition service. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
@@ -92,6 +101,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/recents_widget_info" />
         </receiver>
+
+        <!-- v9: WorkManager foreground service for long offline operations. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- v9: the Cancel button in an operation notification. -->
+        <receiver
+            android:name=".workflow.OperationCancelReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".widget.QuickActionsWidgetProvider"

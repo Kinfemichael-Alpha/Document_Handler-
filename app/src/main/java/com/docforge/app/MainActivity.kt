@@ -10,21 +10,50 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.docforge.app.ui.DocForgeRoot
+import com.docforge.app.workflow.InboxSource
+import com.docforge.app.workflow.Shortcuts
 
 class MainActivity : FragmentActivity() {
 
     private var incomingUri by mutableStateOf<Uri?>(null)
+    private var incomingSource by mutableStateOf(InboxSource.OPEN.key)
+    private var startRoute by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         incomingUri = extractPdfUri(intent)
-        setContent { DocForgeRoot(incomingUri = incomingUri) }
+        incomingSource = sourceFor(intent).key
+        startRoute = intent?.getStringExtra(Shortcuts.EXTRA_ROUTE)
+        com.docforge.app.workflow.SessionStore(applicationContext).markForeground()
+        setContent {
+            DocForgeRoot(
+                incomingUri = incomingUri,
+                startRoute = startRoute,
+                incomingSource = incomingSource
+            )
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A normal background step removes the crash marker; a crash leaves it in place.
+        com.docforge.app.workflow.SessionStore(applicationContext).markBackground()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractPdfUri(intent)?.let { incomingUri = it }
+        incomingSource = sourceFor(intent).key
+        intent.getStringExtra(Shortcuts.EXTRA_ROUTE)?.let { startRoute = it }
+    }
+
+    /** Where the incoming document came from, for the Inbox settings. */
+    private fun sourceFor(intent: Intent?): InboxSource = when (intent?.action) {
+        Intent.ACTION_SEND -> InboxSource.SHARE
+        "android.intent.action.DROP" -> InboxSource.DROP
+        Intent.ACTION_VIEW -> InboxSource.OPEN
+        else -> InboxSource.OPEN
     }
 
     /**

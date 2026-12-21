@@ -10,6 +10,10 @@ class DocForgeApp : Application() {
         PDFBoxResourceLoader.init(applicationContext)
         // Log unexpected crashes before the system handler runs (see AppErrors).
         AppErrors.installCrashGuard()
+        // v9: re-queue background work that was cut short, off the main thread.
+        Thread {
+            runCatching { com.docforge.app.workflow.OperationQueue.resumePending(applicationContext) }
+        }.start()
         registerComponentCallbacks(object : android.content.ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
                 // Drop caches under memory pressure.

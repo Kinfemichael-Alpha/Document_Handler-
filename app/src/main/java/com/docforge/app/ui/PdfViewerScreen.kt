@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -136,7 +137,9 @@ fun PdfViewerScreen(
     title: String,
     onBack: () -> Unit,
     onSwitchDocument: (Uri, String) -> Unit = { _, _ -> },
-    onOpenBookmarks: () -> Unit = {}
+    onOpenBookmarks: () -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
+    onQuickAccess: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val pfd = remember(uri) { runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() }
@@ -173,10 +176,12 @@ fun PdfViewerScreen(
             renderer = renderer,
             uri = uri,
             title = title,
-            onBack = onBack,
-            onSwitchDocument = onSwitchDocument,
-            onOpenBookmarks = onOpenBookmarks
-        )
+                                    onBack = onBack,
+                        onSwitchDocument = onSwitchDocument,
+                        onOpenBookmarks = onOpenBookmarks,
+                        onOpenTool = onOpenTool,
+                        onQuickAccess = onQuickAccess
+                    )
     }
 }
 
@@ -189,7 +194,9 @@ private fun ViewerContent(
     title: String,
     onBack: () -> Unit,
     onSwitchDocument: (Uri, String) -> Unit,
-    onOpenBookmarks: () -> Unit
+    onOpenBookmarks: () -> Unit,
+    onOpenTool: (String) -> Unit = {},
+    onQuickAccess: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -203,6 +210,13 @@ private fun ViewerContent(
     val settings = remember { AppSettings(appContext) }
     val historyStore = remember { AnnotationHistoryStore(appContext) }
     val editor = remember(uri) { AnnotationEditorState(store, uri.toString(), settings, historyStore) }
+
+    // v9: workflow hooks (suggestions, voice, checkpoints).
+    val sessionStore = remember { com.docforge.app.workflow.SessionStore(appContext) }
+    val daoIndex = remember { com.docforge.app.data.SearchIndex.get(appContext).dao() }
+    var showVoice by remember { mutableStateOf(false) }
+    var suggestion by remember { mutableStateOf<com.docforge.app.workflow.Suggestion?>(null) }
+    var suggestionHidden by remember { mutableStateOf(false) }
 
     // v8a: tabs, measurement scale and stamps.
     val tabStore = remember { TabStore(appContext) }
@@ -287,6 +301,45 @@ private fun ViewerContent(
     val listState = rememberLazyListState()
     val pagerState = rememberPagerState(pageCount = { if (paged && wide) (count + 1) / 2 else count })
     val current = if (paged) pagerState.currentPage * (if (spread) 2 else 1) else listState.firstVisibleItemIndex
+
+    // One suggestion for this document, computed off the main thread.
+    LaunchedEffect(uri) {
+        suggestion = withContext(Dispatchers.IO) {
+            runCatching {
+                val indexed = daoIndex.get(uri.toString())
+                val size = com.docforge.app.pdf.PdfIo.sizeOf(appContext, uri)
+                com.docforge.app.workflow.SuggestionEngine(appContext).suggest(
+                    com.docforge.app.workflow.SuggestionContext(
+                        uri = uri.toString(),
+                        name = title,
+                        tags = indexed?.tags.orEmpty(),
+                        pageCount = count,
+                        sizeBytes = size,
+                        hasTextLayer = !indexed?.text.isNullOrBlank(),
+                        titleBlank = indexed?.name.isNullOrBlank() == true,
+                        docType = indexed?.let {
+                            com.docforge.app.smart.AutoTagger.analyze(it.text).tags.firstOrNull().orEmpty()
+                        }.orEmpty()
+                    )
+                )
+            }.getOrNull()
+        }
+    }
+
+    // Auto-checkpoint every 30 seconds, so a crash never loses more than half a minute.
+    LaunchedEffect(uri) {
+        while (true) {
+            delay(30_000)
+            runCatching {
+                sessionStore.saveCheckpoint(
+                    uri.toString(), title, current,
+                    "Page ${current + 1}, ${editor.items.size} annotation(s)",
+                    "$current|${editor.items.size}"
+                )
+                sessionStore.remember(uri.toString(), title, current)
+            }
+        }
+    }
 
     /** Scrolls to a page in either view mode, and to the right spread on a wide screen. */
     fun goToPage(index: Int) {
@@ -389,6 +442,9 @@ private fun ViewerContent(
     }
 
     fun sharePdf() {
+        com.docforge.app.workflow.ActionRecorder.record(
+            appContext, com.docforge.app.workflow.RecipeStepType.SHARE, "Share", uri.toString()
+        )
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -660,6 +716,9 @@ private fun ViewerContent(
                             tint = if (annotateMode) MaterialTheme.colorScheme.primary else LocalContentColor.current
                         )
                     }
+                    IconButton(onClick = { showVoice = true }) {
+                        Icon(Icons.Filled.Mic, contentDescription = "Voice command")
+                    }
                     IconButton(onClick = { showInfo = true }) {
                         Icon(Icons.Filled.Info, contentDescription = "Document info")
                     }
@@ -713,7 +772,17 @@ private fun ViewerContent(
                             )
                             DropdownMenuItem(
                                 text = { Text("Rotate") },
-                                onClick = { showMenu = false; rotation = (rotation + 1) % 4 }
+                                onClick = {
+                                    showMenu = false
+                                    rotation = (rotation + 1) % 4
+                                    com.docforge.app.workflow.ActionRecorder.record(
+                                        appContext,
+                                        com.docforge.app.workflow.RecipeStepType.ROTATE,
+                                        "Rotate view",
+                                        uri.toString(),
+                                        mapOf("degrees" to "90")
+                                    )
+                                }
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
@@ -833,6 +902,54 @@ private fun ViewerContent(
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            val liveSuggestion = suggestion
+            if (liveSuggestion != null && !suggestionHidden) {
+                SuggestionBar(
+                    suggestion = liveSuggestion,
+                    onAccept = {
+                        suggestionHidden = true
+                        val quoted = Regex("\"([^\"]+)\"").find(liveSuggestion.text)?.groupValues?.getOrNull(1).orEmpty()
+                        when (liveSuggestion.kind) {
+                            com.docforge.app.workflow.SuggestionKind.TAG_INHERITANCE -> {
+                                if (quoted.isNotBlank()) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            daoIndex.get(uri.toString())?.let { indexed ->
+                                                daoIndex.upsert(indexed.copy(tags = quoted))
+                                            }
+                                        }
+                                        notify("Tagged as $quoted.")
+                                    }
+                                }
+                            }
+                            com.docforge.app.workflow.SuggestionKind.FOLDER_HABIT -> {
+                                if (quoted.isNotBlank()) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            daoIndex.get(uri.toString())?.let { indexed ->
+                                                daoIndex.upsert(indexed.copy(folder = quoted))
+                                            }
+                                        }
+                                        notify("Moved to $quoted.")
+                                    }
+                                }
+                            }
+                            com.docforge.app.workflow.SuggestionKind.COMPRESS_LARGE -> onOpenTool(Routes.COMPRESS)
+                            com.docforge.app.workflow.SuggestionKind.OCR_SCANNED -> onOpenTool(Routes.OCR)
+                            com.docforge.app.workflow.SuggestionKind.REPEAT_RECIPE -> onOpenTool(Routes.RECIPES)
+                            else -> showInfo = true
+                        }
+                    },
+                    onDismiss = {
+                        suggestionHidden = true
+                        com.docforge.app.workflow.SuggestionSettings(appContext).recordDismiss(liveSuggestion.kind)
+                    },
+                    onNever = {
+                        suggestionHidden = true
+                        com.docforge.app.workflow.SuggestionSettings(appContext).setEnabled(liveSuggestion.kind, false)
+                    }
+                )
+            }
             ViewerTabStrip(
                 tabs = tabs,
                 activeUri = uri.toString(),
@@ -1093,6 +1210,45 @@ private fun ViewerContent(
     }
 
     // ------------------------------------------------------------ sheets & dialogs
+
+    if (showVoice) {
+        VoiceCommandDialog(
+            onCommand = { command ->
+                showVoice = false
+                val action = VoiceCommands.parse(
+                    command,
+                    com.docforge.app.workflow.RecipeStore(appContext).load().map { it.name }
+                )
+                when (action) {
+                    is VoiceAction.GoToPage -> goToPage(action.index)
+                    is VoiceAction.PageDelta -> goToPage(current + action.value)
+                    VoiceAction.ZoomIn -> zoom = (zoom + 0.25f).coerceAtMost(MAX_ZOOM)
+                    VoiceAction.ZoomOut -> zoom = (zoom - 0.25f).coerceAtLeast(0.5f)
+                    VoiceAction.FitPage -> {
+                        zoom = 1f
+                        panX = 0f
+                        panY = 0f
+                    }
+                    VoiceAction.Highlight -> {
+                        annotateMode = true
+                        chooseTool(AnnotateTool.HIGHLIGHT)
+                    }
+                    VoiceAction.Compress -> onOpenTool(Routes.COMPRESS)
+                    VoiceAction.Share -> sharePdf()
+                    VoiceAction.Undo -> editor.undo()
+                    VoiceAction.Redo -> editor.redo()
+                    VoiceAction.ReadAloud -> toggleReading()
+                    VoiceAction.OpenLast -> onOpenTool(Routes.HOME)
+                    is VoiceAction.RunRecipe -> {
+                        onOpenTool(Routes.RECIPES)
+                        notify("Recipe \"${action.name}\" is ready on the recipes screen.")
+                    }
+                    is VoiceAction.Unknown -> notify("Command not recognized: \"${action.text}\"")
+                }
+            },
+            onDismiss = { showVoice = false }
+        )
+    }
 
     if (showLayers) {
         LayersSheet(editor = editor, onSelect = { showLayers = false }, onDismiss = { showLayers = false })

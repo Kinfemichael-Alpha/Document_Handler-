@@ -93,6 +93,17 @@ object Routes {
     const val STATS = "stats"
     const val BATCH_OCR = "batchocr"
     const val HANDWRITING = "handwriting"
+    // v9
+    const val RECIPES = "recipes"
+    const val RECIPE_HISTORY = "recipehistory"
+    const val SUGGESTIONS = "suggestions"
+    const val INBOX = "inbox"
+    const val BUNDLES = "bundles"
+    const val CROSSDOC = "crossdoc"
+    const val OPERATIONS = "operations"
+    const val QUICK_ACCESS = "quickaccess"
+    const val AUTONAMING = "autonaming"
+    const val WORKFLOW_SETTINGS = "workflowsettings"
 
     fun viewer(uri: String, name: String) = "viewer/${Uri.encode(uri)}/${Uri.encode(name)}"
 }
@@ -115,7 +126,9 @@ fun DocForgeNav(
     vm: DocumentViewModel,
     incomingUri: Uri?,
     themeMode: ThemeMode,
-    onThemeChange: (ThemeMode) -> Unit
+    onThemeChange: (ThemeMode) -> Unit,
+    startRoute: String? = null,
+    incomingSource: String = "open"
 ) {
     val nav = rememberNavController()
     val context = LocalContext.current
@@ -123,6 +136,10 @@ fun DocForgeNav(
     val showBar = route == Routes.HOME || route == Routes.TOOLS
     val tabStore = remember { TabStore(context.applicationContext) }
     var showShortcuts by remember { mutableStateOf(false) }
+    var showPalette by remember { mutableStateOf(false) }
+    val gestureStore = remember { com.docforge.app.workflow.GestureStore(context) }
+    val recipeStore = remember { com.docforge.app.workflow.RecipeStore(context) }
+    val actionLog = remember { com.docforge.app.workflow.ActionLogStore(context) }
     val focus = remember { FocusRequester() }
 
     val openPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
@@ -131,12 +148,32 @@ fun DocForgeNav(
         }
     }
 
-    // A PDF shared/opened from another app: register it and jump straight to the viewer.
+    // A PDF shared/opened/dropped from another app: register it, put it in the Inbox and open it.
     LaunchedEffect(incomingUri) {
         if (incomingUri != null) {
             vm.open(incomingUri) { name ->
+                com.docforge.app.workflow.DocumentIntake.accept(
+                    context, incomingUri, name,
+                    com.docforge.app.workflow.InboxSource.fromKey(incomingSource)
+                )
                 nav.navigate(Routes.viewer(incomingUri.toString(), name)) { launchSingleTop = true }
             }
+        }
+    }
+
+    // Launcher shortcuts and the scan/recent entry points.
+    LaunchedEffect(startRoute) {
+        com.docforge.app.workflow.Shortcuts.refresh(context)
+        when (startRoute) {
+            com.docforge.app.workflow.Shortcuts.ROUTE_LAST -> {
+                val last = com.docforge.app.data.RecentStore(context).load().firstOrNull()
+                if (last != null) {
+                    nav.navigate(Routes.viewer(last.uri, last.name)) { launchSingleTop = true }
+                }
+            }
+            com.docforge.app.workflow.Shortcuts.ROUTE_SCAN -> nav.navigate(Routes.SCAN) { launchSingleTop = true }
+            com.docforge.app.workflow.Shortcuts.ROUTE_RECIPES -> nav.navigate(Routes.RECIPES) { launchSingleTop = true }
+            com.docforge.app.workflow.Shortcuts.ROUTE_INBOX -> nav.navigate(Routes.INBOX) { launchSingleTop = true }
         }
     }
 
@@ -164,6 +201,23 @@ fun DocForgeNav(
                 popUpTo(Routes.HOME)
             }
         } ?: nav.popBackStack()
+    }
+
+    /** Runs a command chosen by a gesture, the palette or a speech command. */
+    fun runAction(action: com.docforge.app.workflow.GestureAction) {
+        when (action) {
+            com.docforge.app.workflow.GestureAction.COMPRESS -> nav.navigate(Routes.COMPRESS) { launchSingleTop = true }
+            com.docforge.app.workflow.GestureAction.RUN_LAST_RECIPE ->
+                nav.navigate(Routes.RECIPES) { launchSingleTop = true }
+            com.docforge.app.workflow.GestureAction.COMMAND_PALETTE -> showPalette = true
+            com.docforge.app.workflow.GestureAction.PREV_TAB -> switchTab(-1)
+            com.docforge.app.workflow.GestureAction.NEXT_TAB -> switchTab(1)
+            com.docforge.app.workflow.GestureAction.CLOSE_TAB -> closeTab()
+            com.docforge.app.workflow.GestureAction.STAMP_REVIEW -> Unit
+            com.docforge.app.workflow.GestureAction.OPEN_INBOX -> nav.navigate(Routes.INBOX) { launchSingleTop = true }
+            com.docforge.app.workflow.GestureAction.OPEN_RECIPES -> nav.navigate(Routes.RECIPES) { launchSingleTop = true }
+            com.docforge.app.workflow.GestureAction.NONE -> Unit
+        }
     }
 
     fun hotkeyTool(index: Int): Boolean {
@@ -302,6 +356,7 @@ fun DocForgeNav(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .multiFingerGestures { gesture -> runAction(gestureStore.actionFor(gesture)) }
                 .focusRequester(focus)
                 .focusable()
                 .onPreviewKeyEvent { event -> handleKey(event) }
@@ -395,6 +450,50 @@ fun DocForgeNav(
                 composable(Routes.STATS) { ReadingStatsScreen { nav.popBackStack() } }
                 composable(Routes.BATCH_OCR) { BatchOcrScreen { nav.popBackStack() } }
                 composable(Routes.HANDWRITING) { HandwritingScreen { nav.popBackStack() } }
+                // v9 screens
+                composable(Routes.RECIPES) {
+                    RecipesScreen(
+                        onBack = { nav.popBackStack() },
+                        onHistory = { nav.navigate(Routes.RECIPE_HISTORY) }
+                    )
+                }
+                composable(Routes.RECIPE_HISTORY) { RecipeHistoryScreen { nav.popBackStack() } }
+                composable(Routes.SUGGESTIONS) {
+                    SuggestionsScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenInboxSettings = { nav.navigate(Routes.WORKFLOW_SETTINGS) }
+                    )
+                }
+                composable(Routes.INBOX) {
+                    InboxScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenDocument = { docUri, name -> nav.navigate(Routes.viewer(docUri.toString(), name)) },
+                        onOpenSettings = { nav.navigate(Routes.WORKFLOW_SETTINGS) }
+                    )
+                }
+                composable(Routes.BUNDLES) {
+                    BundlesScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenDocument = { docUri, name -> nav.navigate(Routes.viewer(docUri.toString(), name)) }
+                    )
+                }
+                composable(Routes.CROSSDOC) { CrossDocScreen { nav.popBackStack() } }
+                composable(Routes.OPERATIONS) { OperationsScreen { nav.popBackStack() } }
+                composable(Routes.QUICK_ACCESS) {
+                    QuickAccessScreen(
+                        onBack = { nav.popBackStack() },
+                        onRunRecipe = { nav.navigate(Routes.RECIPES) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.AUTONAMING) { AutoNamingScreen { nav.popBackStack() } }
+                composable(Routes.WORKFLOW_SETTINGS) {
+                    WorkflowSettingsScreen(
+                        onBack = { nav.popBackStack() },
+                        onSuggestions = { nav.navigate(Routes.SUGGESTIONS) { launchSingleTop = true } },
+                        onOperations = { nav.navigate(Routes.OPERATIONS) { launchSingleTop = true } },
+                        onInbox = { nav.navigate(Routes.INBOX) { launchSingleTop = true } }
+                    )
+                }
                 composable(
                     Routes.VIEWER,
                     arguments = listOf(
@@ -411,12 +510,32 @@ fun DocForgeNav(
                         onSwitchDocument = { nextUri, nextName ->
                             nav.navigate(Routes.viewer(nextUri.toString(), nextName)) { launchSingleTop = true }
                         },
-                        onOpenBookmarks = { nav.navigate(Routes.BOOKMARKS) }
+                        onOpenBookmarks = { nav.navigate(Routes.BOOKMARKS) },
+                        onOpenTool = { target -> nav.navigate(target) { launchSingleTop = true } },
+                        onQuickAccess = { showPalette = true }
                     )
                 }
             }
             if (showShortcuts) {
                 ShortcutsHelp { showShortcuts = false }
+            }
+            if (showPalette) {
+                // Palette order: recent actions, suggestions, recipes, then every tool.
+                val paletteActions = ArrayList<Pair<String, () -> Unit>>()
+                actionLog.recent(5).forEach { entry ->
+                    paletteActions += ("Repeat: ${entry.label}") to { nav.navigate(Routes.QUICK_ACCESS) }
+                }
+                recipeStore.load().forEach { recipe ->
+                    paletteActions += ("Recipe: ${recipe.name}") to {
+                        nav.navigate(Routes.RECIPES) { launchSingleTop = true }
+                    }
+                }
+                paletteActions += "Inbox" to { nav.navigate(Routes.INBOX) }
+                paletteActions += "Smart suggestions" to { nav.navigate(Routes.SUGGESTIONS) }
+                ToolCatalog.tools.forEach { tool ->
+                    paletteActions += tool.title to { tool.route?.let { nav.navigate(it) } }
+                }
+                CommandPalette(actions = paletteActions, onDismiss = { showPalette = false })
             }
         }
     }

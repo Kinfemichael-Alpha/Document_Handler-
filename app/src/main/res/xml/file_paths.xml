@@ -3,4 +3,6 @@
 <paths>
     <cache-path name="scan_captures" path="." />
     <files-path name="templates" path="templates/" />
+    <!-- v9: background operation results, shared from the operation history. -->
+    <files-path name="operations" path="operations/" />
 </paths>

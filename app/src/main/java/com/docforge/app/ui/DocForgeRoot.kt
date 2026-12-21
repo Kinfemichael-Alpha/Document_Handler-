@@ -28,7 +28,12 @@ import com.docforge.app.data.AppSettings
 import com.docforge.app.data.ThemeMode
 
 @Composable
-fun DocForgeRoot(vm: DocumentViewModel = viewModel(), incomingUri: Uri? = null) {
+fun DocForgeRoot(
+    vm: DocumentViewModel = viewModel(),
+    incomingUri: Uri? = null,
+    startRoute: String? = null,
+    incomingSource: String = "open"
+) {
     val context = LocalContext.current
     val settings = remember { AppSettings(context.applicationContext) }
     var themeMode by remember { mutableStateOf(settings.themeMode) }
@@ -55,6 +60,8 @@ fun DocForgeRoot(vm: DocumentViewModel = viewModel(), incomingUri: Uri? = null) 
             DocForgeNav(
                 vm = vm,
                 incomingUri = incomingUri,
+                startRoute = startRoute,
+                incomingSource = incomingSource,
                 themeMode = themeMode,
                 onThemeChange = { mode ->
                     themeMode = mode

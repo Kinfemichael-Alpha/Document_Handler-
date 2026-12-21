@@ -70,6 +70,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.docforge.app.data.AppSettings
 import com.docforge.app.data.RecentDoc
 import com.docforge.app.data.ThemeMode
+import com.docforge.app.workflow.ContinueEntry
+import com.docforge.app.workflow.ContinueWorking
+import com.docforge.app.workflow.InboxStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -111,6 +114,21 @@ fun HomeScreen(
     }
     val pinned = pinnedKeys.mapNotNull { ToolCatalog.byKey(it) }
     val tools = ToolCatalog.ordered(orderKeys)
+    // v9: Inbox count and the last places the user worked.
+    val workflowState by produceState(0 to emptyList<ContinueEntry>(), lifecycleOwner) {
+        fun read() {
+            value = InboxStore(context.applicationContext).count() to
+                ContinueWorking(context.applicationContext).entries(3)
+        }
+        read()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) read()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        awaitDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val inboxCount = workflowState.first
+    val continueEntries = workflowState.second
     // DeX / Chrome OS desktop mode: a wide window with a hardware keyboard gets a 3-column home.
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val desktopLike = remember(configuration.smallestScreenWidthDp) {
@@ -187,11 +205,61 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text(
-                        "Recent",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Recent", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        Card(
+                            onClick = { onOpenTool(Routes.INBOX) },
+                            shape = RoundedCornerShape(Glass.cornerSmall),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                            )
+                        ) {
+                            Text(
+                                "Inbox" + if (inboxCount > 0) " ($inboxCount)" else "",
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                if (continueEntries.isNotEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Continue working", style = MaterialTheme.typography.titleMedium)
+                            continueEntries.forEach { entry ->
+                                Card(
+                                    onClick = {
+                                        val target = Uri.parse(entry.uri)
+                                        vm.open(target) { name -> onOpen(target, name) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(Glass.cornerSmall),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                    )
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                        Text(
+                                            entry.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            (if (entry.page > 0) "Page ${entry.page + 1} · " else "") + entry.lastAction,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (recents.isEmpty()) {
                     item {

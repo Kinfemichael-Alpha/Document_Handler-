@@ -1,5 +1,61 @@
 # Changelog
 
+## 9.0.0 (v9) — Smart Workflow Assistant
+
+### Group 1 — Workflow recipes (flagship)
+- Record mode captures actions as steps; stop and save them as a named recipe
+- Recipe library with step count, last run and run count; run, edit, duplicate, export, delete
+- Step editor: reorder, delete, add any of 18 step types, edit parameters
+- Parameter prompt when a run starts (preset, password, folder, tags, page range, pattern)
+- Run with progress per step and one save dialog for the result
+- Recipe JSON import and export, and a run history screen (time, document, result per step)
+
+### Group 2 — Smart suggestions
+- Local action log (kind, label and document URI only) and learned patterns in local JSON
+- Eight suggestion types: repeated steps, tag inheritance, folder habit, empty title, similar files, not-yet-tagged, large file, scanned document
+- One quiet bar with Accept, Not now and Never; three dismissals turn a type off
+- Settings screen with a master switch per type, dismiss counts and "what the app has learned"
+
+### Group 3 — Document Inbox and triage
+- Inbox as a new destination, fed by share, open, drag and drop and (opt-in) other sources
+- Triage view with page 1 preview, detected type, suggested action, tag, folder, compress, OCR, bundle, done and skip
+- Process all with multi-select, inbox-zero state, Inbox badge on Home
+- Per-source opt-outs in Workflow settings
+
+### Group 4 — Document bundles
+- Named bundles with description, cover title, subtitle, colour and optional logo image
+- Five templates: case file, invoice set, project folder, receipt batch, contract package
+- Add and remove documents, open all as tabs, share all, search inside the bundle
+- Export as one PDF: cover, contents with real page numbers, a divider before each document
+- Bundle manifest import and export
+
+### Group 5 — Cross-document operations
+- In-app clipboard for a page, an annotation or a text selection (never the OS clipboard)
+- Copy a page into another document at a chosen position, append pages, extract pages, remove pages
+- Paste an annotation or text as a text box into another document's sidecar
+
+### Group 6 — Background, recovery and resume
+- Long operations (compress, OCR, convert, recipe, bundle export) run on WorkManager with a foreground progress notification and a Cancel button
+- Operation history with status, duration, result file, save and share
+- Session restore (tabs, document, page) and 30-second editing checkpoints
+- "Continue working" on Home, and a recovery card in Workflow settings
+
+### Group 7 — Universal quick access
+- Command palette lists recent actions, recipes, Inbox, suggestions and every tool
+- Four dynamic launcher shortcuts: last document, scan, run a recipe, Inbox
+- Offline voice commands with a confirmation step before the action runs
+- Gesture bindings with sensitivity, drawn S/X shape matching and two/three-finger gestures
+
+### Group 8 — Auto-naming and organisation
+- Content-based file name suggestion: type, first date and entity from the document
+- Naming templates (three built-in, user templates saved)
+- Batch rename with a live before/after preview and automatic _1, _2 conflict names
+- Auto-folder rules: five conditions, four actions, priority order, enable/disable
+
+### Settings and diagnostics
+- Workflow settings: Inbox sources, background operations, recovery, diagnostic bundle
+- Diagnostic bundle: one ZIP of every app-private JSON/XML state file plus a summary
+
 ## 8.1.0 (v8b)
 
 ### Group 5 — Advanced OCR
